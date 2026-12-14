@@ -4,7 +4,7 @@ import react from '@vitejs/plugin-react';
 // Vendor code changes rarely, so it gets its own long-cached chunk; route
 // chunks come from React.lazy in App.jsx.
 export default defineConfig({
-  // GitHub Pages serves this repo under /new2/; VITE_BASE is set only by
+  // GitHub Pages serves this repo under /WanderLantern/; VITE_BASE is set only by
   // the Pages workflow, so local and Vercel builds stay at the root.
   base: process.env.VITE_BASE || '/',
   plugins: [react()],

@@ -6,6 +6,7 @@ import { useLang } from '../i18n.jsx';
 import { SITE } from '../config.js';
 import { useSeo, BASE } from '../seo.jsx';
 import { routeMeta, organizationLd, websiteLd } from '../../../shared/seo.js';
+import { useEmbeddedImage } from '../images.js';
 
 function HeroArt() {
   return (
@@ -34,8 +35,9 @@ function HeroArt() {
 
 function HeroImage() {
   const [err, setErr] = useState(false);
-  if (err) return null;
-  return <><img className="hero-img" src={`${import.meta.env.BASE_URL}images/hero.webp`} alt="Bangladesh travel — hills, sea beach and tea gardens" width="1600" height="900" loading="eager" fetchPriority="high" decoding="async" onError={() => setErr(true)} /><div className="hero-shade" aria-hidden="true" /></>;
+  const src = useEmbeddedImage('hero');
+  if (err || !src) return null;
+  return <><img className="hero-img" src={src} alt="Bangladesh travel — hills, sea beach and tea gardens" width="1600" height="900" loading="eager" fetchPriority="high" decoding="async" onError={() => setErr(true)} /><div className="hero-shade" aria-hidden="true" /></>;
 }
 
 export default function Home() {

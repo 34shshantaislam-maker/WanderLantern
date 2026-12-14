@@ -136,8 +136,8 @@ Build/publish steps and store fees: `app/PUBLISH.md`.
 ## Live preview on GitHub Pages
 
 Pushing to `main` runs `.github/workflows/deploy-pages.yml`, which builds the
-website with the `/new2/` base path and deploys it to GitHub Pages:
-https://34shshantaislam-maker.github.io/new2/
+website with the `/WanderLantern/` base path and deploys it to GitHub Pages:
+https://34shshantaislam-maker.github.io/WanderLantern/
 
 One-time setup in the repository: **Settings → Pages → Build and deployment →
 Source: GitHub Actions**.
@@ -145,6 +145,6 @@ Source: GitHub Actions**.
 GitHub Pages is static hosting only. Browsing, search, destinations, tours and
 blog work from the built-in catalog; login, booking, payment, live chat and
 admin need the API server deployed separately (see `DEPLOY.md`) and
-`VITE_API_URL` pointed at it. Photo files are not stored in this repository,
-so the Pages preview shows the built-in scenic art fallback until the images
-are added to the deploy bundle.
+`VITE_API_URL` pointed at it. The 26 photos are embedded as base64 WebP data
+URIs in `web/src/images/` (one lazy-loaded chunk per photo), so they display
+on GitHub Pages too even though binary image files are not in this repository.

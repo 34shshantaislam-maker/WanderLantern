@@ -8,7 +8,7 @@ export const SITE_URL = (process.env.EXPO_PUBLIC_SITE_URL || '').replace(/\/$/, 
 // photo cannot load, components fall back to the embedded copy.
 export const IMAGE_BASE_URL = (
   process.env.EXPO_PUBLIC_IMAGE_BASE_URL
-  || (SITE_URL ? `${SITE_URL}/images` : 'https://raw.githubusercontent.com/34shshantaislam-maker/new2/main/web/public/images')
+  || (SITE_URL ? `${SITE_URL}/images` : 'https://raw.githubusercontent.com/34shshantaislam-maker/WanderLantern/main/web/public/images')
 ).replace(/\/$/, '');
 export const spotImageUrl = (spotId) => `${IMAGE_BASE_URL}/spots/${spotId}.webp`;
 export const heroImageUrl = () => `${IMAGE_BASE_URL}/hero.webp`;

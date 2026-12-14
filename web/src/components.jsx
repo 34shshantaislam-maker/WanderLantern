@@ -3,6 +3,7 @@ import { Link, NavLink } from 'react-router-dom';
 import { SITE, fmtBDT } from './config.js';
 import { useLang } from './i18n.jsx';
 import { useAuth, api } from './auth.jsx';
+import { useEmbeddedImage } from './images.js';
 
 const paths = {
   pin:'M12 21s-7-5.5-7-11a7 7 0 1 1 14 0c0 5.5-7 11-7 11z M12 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z',
@@ -143,13 +144,14 @@ export function ScenicArt({ type = 'hill', seed = 1, title = '' }) {
   );
 }
 
-/* AI illustrated spot image with SVG fallback if the image file is missing. */
+/* Embedded photo (base64, lazy chunk) over SVG scenic placeholder/fallback. */
 export function SpotImage({ spot, title = '', variant = 0, eager = false }) {
   const [err, setErr] = useState(false);
+  const src = useEmbeddedImage(spot.id);
   const views = [{}, { transform: 'scale(1.7)', objectPosition: '18% 60%' }, { transform: 'scale(1.7)', objectPosition: '82% 40%' }, { transform: 'scale(1.9)', objectPosition: '50% 85%' }];
   return (<>
     <ScenicArt type={spot.type} seed={spot.seed} title={title || spot.name} />
-    {!err && <img className="spot-img" style={views[variant] || {}} src={`${import.meta.env.BASE_URL}images/spots/${spot.id}.webp`} alt={`${title || spot.name} — ${spot.region}, Bangladesh`} loading={eager ? 'eager' : 'lazy'} fetchPriority={eager ? 'high' : 'auto'} decoding="async" width="800" height="520" onError={() => setErr(true)} />}
+    {src && !err && <img className="spot-img" style={views[variant] || {}} src={src} alt={`${title || spot.name} — ${spot.region}, Bangladesh`} loading={eager ? 'eager' : 'lazy'} fetchPriority={eager ? 'high' : 'auto'} decoding="async" width="800" height="520" onError={() => setErr(true)} />}
   </>);
 }
 
