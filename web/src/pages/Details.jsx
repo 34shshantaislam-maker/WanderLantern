@@ -101,7 +101,7 @@ export function TourPage() {
         <div>
           <div className="gallery"><SpotImage spot={spot} title={pkg.name} variant={thumb} eager /></div>
           <div className="thumbs">{artTypes.map((ty, i) =>
-            <button key={i} className={thumb === i ? 'on' : ''} onClick={() => setThumb(i)} aria-label={`View ${i + 1}`}><SpotImage spot={spot} variant={i} /></button>)}</div>
+            <button key={i} className={thumb === i ? 'on' : ''} aria-pressed={thumb === i} onClick={() => setThumb(i)} aria-label={`${pkg.name} photo view ${i + 1} of ${artTypes.length}`}><SpotImage spot={spot} variant={i} /></button>)}</div>
           <div className="panel" style={{ marginTop: 24 }}>
             <div className="meta" style={{ fontSize: '1rem' }}>
               <span><Icon n="pin" />{lang === 'bn' ? spot.nameBn : spot.name}, {spot.region}</span>

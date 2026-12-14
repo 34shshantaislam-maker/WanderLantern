@@ -49,9 +49,11 @@ export function Header() {
   const links = [['/', t('home')], ['/tours', t('tours')], ['/destinations', t('destinations')], ['/offers', t('offers')], ['/blog', t('blog')], ['/corporate', t('corporate')], ['/about', t('about')], ['/contact', t('contact')]];
   return (
     <header className="site"><div className="wrap nav">
-      <Link to="/" className="logo"><Logo />Wander<em>Lantern</em></Link>
-      <button className="burger" aria-label="Menu" onClick={() => setOpen(!open)}><Icon n="menu" /></button>
-      <nav className={open ? 'open' : ''}>
+      <Link to="/" className="logo" aria-label="WanderLantern — home"><Logo />Wander<em>Lantern</em></Link>
+      <button className="burger" aria-label={open ? 'Close menu' : 'Open menu'} aria-expanded={open} aria-controls="site-nav"
+        onClick={() => setOpen(!open)} onKeyDown={(e) => { if (e.key === 'Escape') setOpen(false); }}><Icon n="menu" /></button>
+      <nav id="site-nav" aria-label="Main navigation" className={open ? 'open' : ''}
+        onKeyDown={(e) => { if (e.key === 'Escape') setOpen(false); }}>
         {links.map(([to, label]) => <NavLink key={to} to={to} end={to === '/'} onClick={() => setOpen(false)} className={({ isActive }) => isActive ? 'active' : ''}>{label}</NavLink>)}
         <NavLink to="/wishlist" onClick={() => setOpen(false)} className="mobile-only">{t('wishlist')}</NavLink>
         {user
@@ -60,8 +62,8 @@ export function Header() {
           : <NavLink to="/login" onClick={() => setOpen(false)} className="mobile-only">{t('login')}</NavLink>}
       </nav>
       <div className="langtoggle" role="group" aria-label="Language">
-        <button className={lang === 'en' ? 'on' : ''} onClick={() => setLang('en')}>EN</button>
-        <button className={lang === 'bn' ? 'on' : ''} onClick={() => setLang('bn')}>বাংলা</button>
+        <button className={lang === 'en' ? 'on' : ''} aria-pressed={lang === 'en'} aria-label="English" onClick={() => setLang('en')}>EN</button>
+        <button className={lang === 'bn' ? 'on' : ''} aria-pressed={lang === 'bn'} aria-label="বাংলা (Bangla)" onClick={() => setLang('bn')}>বাংলা</button>
       </div>
       <Link to="/wishlist" className="acct-link wish-link" aria-label={t('wishlist')}><Icon n="heart" s={17} />{wish.length > 0 ? ` ${wish.length}` : ''}</Link>
       {user && ['admin','manager','guide','support'].includes(user.role) &&
@@ -151,7 +153,7 @@ export function SpotImage({ spot, title = '', variant = 0, eager = false }) {
   </>);
 }
 
-export const Stars = ({ r }) => <span className="stars" aria-label={`${r} stars`}>{'★'.repeat(Math.round(r))}<span style={{ color: '#d7e5dd' }}>{'★'.repeat(5 - Math.round(r))}</span></span>;
+export const Stars = ({ r }) => <span className="stars" role="img" aria-label={`Rated ${r} out of 5 stars`}>{'★'.repeat(Math.round(r))}<span style={{ color: '#d7e5dd' }}>{'★'.repeat(5 - Math.round(r))}</span></span>;
 
 let wishSyncedFor = '';
 export function useWishlist() {
@@ -196,7 +198,7 @@ export function TourCard({ pkg, spot, wish, onWish }) {
   return (
     <article className="card">
       <div className="art"><SpotImage spot={spot} title={name} />
-        <button className={`wish-btn ${wish ? 'on' : ''}`} aria-label={t('save')} onClick={() => onWish(pkg.id)}><Icon n="heart" /></button>
+        <button className={`wish-btn ${wish ? 'on' : ''}`} aria-pressed={Boolean(wish)} aria-label={`${wish ? t('saved') : t('save')}: ${name}`} onClick={() => onWish(pkg.id)}><Icon n="heart" /></button>
       </div>
       <div className="body">
         <span className={`badge ${pkg.tier === 'luxury' ? 'amber' : pkg.tier === 'standard' ? 'sky' : ''}`}>{t(pkg.tier)}</span>{' '}

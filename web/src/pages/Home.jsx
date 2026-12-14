@@ -136,7 +136,7 @@ export default function Home() {
           <div><h2>{t('newsletter')}</h2><p>{SITE.phone} · {SITE.email} · {SITE.address}</p></div>
           {subscribed ? <div className="success">{t('subscribed')}</div> : (
             <form className="newsletter" onSubmit={e => { e.preventDefault(); if (email.includes('@')) { localStorage.setItem('wl-newsletter', email); setSubscribed(true); } }}>
-              <input type="email" required placeholder="you@email.com" value={email} onChange={e => setEmail(e.target.value)} />
+              <input type="email" required aria-label={t('email')} autoComplete="email" placeholder="you@email.com" value={email} onChange={e => setEmail(e.target.value)} />
               <button className="btn" type="submit">{t('subscribe')}</button>
             </form>)}
         </div>

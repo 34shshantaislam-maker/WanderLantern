@@ -172,7 +172,7 @@ export function Faq() {
   return <main><PageHero title={t('faq')} />
     <section className="block"><div className="wrap" style={{ maxWidth: 860 }}>
       {FAQS.map(([q, a], i) => <div key={q} className="faq-item">
-        <button onClick={() => setOpen(open === i ? -1 : i)}>{q}<span>{open === i ? '−' : '+'}</span></button>
+        <button aria-expanded={open === i} onClick={() => setOpen(open === i ? -1 : i)}>{q}<span aria-hidden="true">{open === i ? '−' : '+'}</span></button>
         {open === i && <div className="ans">{a}</div>}</div>)}
       <p style={{ marginTop: 24 }}><Link className="btn" to="/contact">{t('contact')}</Link></p>
     </div></section></main>;

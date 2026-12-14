@@ -8,8 +8,9 @@ const abs = (path) => `${BASE}${path.startsWith('/') ? path : `/${path}`}`;
 // Per-page SEO: title, description, canonical, Open Graph, Twitter card,
 // EN/BN hreflang (?lang=bn on the same URL) and JSON-LD structured data.
 // Managed tags carry data-seo so each page replaces the previous page's set.
-export function useSeo({ title, description, path = '/', image = '/images/hero.webp', type = 'website', lang = 'en', noindex = false, jsonLd = [] }) {
-  const key = JSON.stringify([title, description, path, image, type, lang, noindex, jsonLd]);
+export function useSeo(input) {
+  const opts = { path: '/', image: '/images/hero.webp', type: 'website', lang: 'en', noindex: false, jsonLd: [], ...input };
+  const key = JSON.stringify(opts);
   useEffect(() => {
     const { title, description, path, image, type, lang, noindex, jsonLd } = JSON.parse(key);
     document.title = title;

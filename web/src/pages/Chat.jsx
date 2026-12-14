@@ -61,11 +61,11 @@ export function ChatWidget() {
   };
 
   return <>
-    <button className="chat-fab" aria-label={t('liveChat')} onClick={() => { setOpen(!open); setUnread(0); }}>
+    <button className="chat-fab" aria-label={t('liveChat')} aria-expanded={open} onClick={() => { setOpen(!open); setUnread(0); }}>
       <Icon n="mail" s={20} />{t('liveChat')}
       {unread > 0 && <span className="chat-dot">{unread}</span>}
     </button>
-    {open && <div className="chat-panel" role="dialog" aria-label={t('liveChat')}>
+    {open && <div className="chat-panel" role="dialog" aria-label={t('liveChat')} onKeyDown={(e) => { if (e.key === 'Escape') setOpen(false); }}>
       <div className="chat-head">
         <div><b>{t('chatWithUs')}</b><small>{t('supportOnline')}</small></div>
         <button aria-label="Close" onClick={() => setOpen(false)}><Icon n="x" s={18} /></button>
@@ -85,7 +85,7 @@ export function ChatWidget() {
           <button className="btn" type="submit" disabled={busy} style={{ justifyContent: 'center' }}>{busy ? '…' : t('startChat')}</button>
         </form>
       ) : <>
-        <div className="chat-msgs">
+        <div className="chat-msgs" aria-live="polite" aria-label={t('liveChat')}>
           {messages.map((m) => (
             <div key={m.id} className={`chat-msg ${m.sender}`}>
               <p>{m.text}</p>

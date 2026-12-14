@@ -591,8 +591,15 @@ export default function Admin() {
       {tokenMode && <button className="btn small ghost" onClick={() => { sessionStorage.removeItem('wl-admin-token'); setTokenMode(false); }}>Exit token mode</button>}
     </div>
     <div className="admin-tabs" role="tablist">
-      {tabs.map((x) => <button key={x} role="tab" aria-selected={active === x}
-        className={active === x ? 'on' : ''} onClick={() => setTab(x)}>{TAB_LABELS[x]}{x === 'chat' && chatUnread > 0 && <span className="dot">{chatUnread}</span>}</button>)}
+      {tabs.map((x, i) => <button key={x} role="tab" aria-selected={active === x}
+        className={active === x ? 'on' : ''} onClick={() => setTab(x)}
+        onKeyDown={(e) => {
+          if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+          e.preventDefault();
+          const next = tabs[(i + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
+          setTab(next);
+          e.currentTarget.parentElement?.querySelectorAll('[role="tab"]')[tabs.indexOf(next)]?.focus();
+        }}>{TAB_LABELS[x]}{x === 'chat' && chatUnread > 0 && <span className="dot">{chatUnread}</span>}</button>)}
     </div>
     {active === 'overview' && <Overview go={setTab} />}
     {active === 'tours' && <ToursManage />}
