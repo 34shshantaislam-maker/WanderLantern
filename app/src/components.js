@@ -1,8 +1,9 @@
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { View, Text, Image, Pressable, StyleSheet, TextInput, ActivityIndicator } from 'react-native';
 import { C, fmtBDT, discounted } from './theme';
-import { spotImageUrl } from './api';
+import { heroImageUrl, spotImageUrl } from './api';
+import { LOCAL_HERO, localSpotImage } from './images';
 import { t } from './i18n';
 
 const TYPE_COLORS = {
@@ -11,19 +12,32 @@ const TYPE_COLORS = {
   haor: ['#1565c0', '#38b6d3'], waterfall: ['#00695c', '#38b6d3'],
 };
 
-// Photo from the deployed website when EXPO_PUBLIC_SITE_URL is set;
-// otherwise a built-in scenic gradient panel (binary photos are not in git).
+// Remote photo first (GitHub / deployed website); if it cannot load,
+// the embedded local photo; gradient only if both fail.
+function RemoteFirstImage({ uri, local, style, accessibilityLabel }) {
+  const [stage, setStage] = useState(0); // 0 remote, 1 local, 2 none
+  useEffect(() => { setStage(0); }, [uri]);
+  if (stage === 0 && uri) {
+    return <Image source={{ uri }} style={style} resizeMode="cover" onError={() => setStage(1)} accessibilityLabel={accessibilityLabel} />;
+  }
+  if (stage <= 1 && local) {
+    return <Image source={local} style={style} resizeMode="cover" onError={() => setStage(2)} accessibilityLabel={accessibilityLabel} />;
+  }
+  return null;
+}
+
+export function HeroArt({ style }) {
+  return <RemoteFirstImage uri={heroImageUrl()} local={LOCAL_HERO} style={style} accessibilityLabel="Bangladesh hills, tea gardens and coast" />;
+}
+
 export function SpotArt({ spot, height = 150, label }) {
-  const [err, setErr] = useState(false);
   const uri = spot ? spotImageUrl(spot.id) : null;
+  const local = spot ? localSpotImage(spot.id) : null;
   const [a, b] = TYPE_COLORS[spot?.type] || TYPE_COLORS.hill;
   return (
     <View style={[styles.art, { height, backgroundColor: a }]}>
       <View style={[styles.artBand, { backgroundColor: b }]} />
-      <Text style={styles.artLantern}>🏮</Text>
-      {uri && !err ? (
-        <Image source={{ uri }} style={StyleSheet.absoluteFill} resizeMode="cover" onError={() => setErr(true)} accessibilityLabel={label || spot?.name} />
-      ) : null}
+      <RemoteFirstImage uri={uri} local={local} style={StyleSheet.absoluteFill} accessibilityLabel={label || spot?.name} />
       {label ? <Text style={styles.artLabel}>{label}</Text> : null}
     </View>
   );

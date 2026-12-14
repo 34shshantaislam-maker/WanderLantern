@@ -3,8 +3,15 @@ import { SPOTS, PACKAGES, BLOG, OFFERS, REVIEWS, spotById } from './seed';
 
 export const API_URL = (process.env.EXPO_PUBLIC_API_URL || 'http://localhost:4000').replace(/\/$/, '');
 export const SITE_URL = (process.env.EXPO_PUBLIC_SITE_URL || '').replace(/\/$/, '');
-export const spotImageUrl = (spotId) => (SITE_URL ? `${SITE_URL}/images/spots/${spotId}.webp` : null);
-export const heroImageUrl = () => (SITE_URL ? `${SITE_URL}/images/hero.webp` : null);
+// Photos load from the remote source first: the deployed website when
+// EXPO_PUBLIC_SITE_URL is set, otherwise the GitHub repo. If the remote
+// photo cannot load, components fall back to the embedded copy.
+export const IMAGE_BASE_URL = (
+  process.env.EXPO_PUBLIC_IMAGE_BASE_URL
+  || (SITE_URL ? `${SITE_URL}/images` : 'https://raw.githubusercontent.com/34shshantaislam-maker/new2/main/web/public/images')
+).replace(/\/$/, '');
+export const spotImageUrl = (spotId) => `${IMAGE_BASE_URL}/spots/${spotId}.webp`;
+export const heroImageUrl = () => `${IMAGE_BASE_URL}/hero.webp`;
 
 let authToken = null;
 export const setAuthToken = (token) => { authToken = token; };
