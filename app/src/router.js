@@ -6,10 +6,16 @@ import { ToursScreen, SpotScreen, TourScreen } from './screens/Browse';
 import { AuthScreen, AccountScreen } from './screens/Auth';
 import { BookScreen, PayScreen, BookingsScreen, ReviewScreen } from './screens/Booking';
 import NotificationsScreen from './screens/Notifications';
+import { ChatScreen, OffersScreen, BlogScreen, TipsScreen, ArticleScreen } from './screens/Content';
 
 // Tab + detail routing. Each feature adds its screens here.
 export function renderRoute(ctx, tab, route, Home) {
   const { lang, tours, wishlist, toggleWish, go, setTab } = ctx;
+  if (route?.name === 'chat') return <ChatScreen {...ctx} />;
+  if (route?.name === 'offers') return <OffersScreen {...ctx} />;
+  if (route?.name === 'blog') return <BlogScreen {...ctx} />;
+  if (route?.name === 'tips') return <TipsScreen {...ctx} />;
+  if (route?.name === 'article') return <ArticleScreen {...ctx} routeParams={route.params} />;
   if (route?.name === 'notifications') return <NotificationsScreen {...ctx} />;
   if (route?.name === 'book') return <BookScreen {...ctx} routeParams={route.params} />;
   if (route?.name === 'pay') return <PayScreen {...ctx} routeParams={route.params} />;
