@@ -1,0 +1,8 @@
+User-agent: *
+Allow: /
+Disallow: /admin
+Disallow: /my-bookings
+Disallow: /profile
+Disallow: /book/
+
+Sitemap: https://wanderlantern.com/sitemap.xml
