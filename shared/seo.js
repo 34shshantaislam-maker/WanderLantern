@@ -4,7 +4,7 @@
 export const SITE_URL = 'https://wanderlantern.com';
 export const SITE_NAME = 'WanderLantern';
 export const SITE_DESC = 'Bangladesh local tours: 25 famous spots, 75 packages from budget to luxury. Book tours easily at best price — 20% advance online, 80% cash on tour day.';
-export const CONTACT = { phone: '+8801617105850', email: '34sh.shantaislam@gmail.com', address: 'Dhaka, Bangladesh' };
+export const CONTACT = { phone: '+8801568244774', email: '34sh.shantaislam@gmail.com', address: 'Dhaka, Bangladesh' };
 
 export const STATIC_ROUTES = [
   { path: '/', title: 'WanderLantern — Book Tours Easily at Best Price', desc: SITE_DESC, priority: '1.0', changefreq: 'daily' },

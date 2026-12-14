@@ -41,7 +41,7 @@ eas build --profile development --platform ios       # needs Apple account
 4. Fill the listing: name "WanderLantern", short description
    "Book tours easily at best price — 25 Bangladesh spots, 75 packages",
    screenshots (phone), icon, privacy policy URL (website `/privacy`),
-   category Travel & Local, contact 01617105850 / 34sh.shantaislam@gmail.com.
+   category Travel & Local, contact 01568244774 / 34sh.shantaislam@gmail.com.
 
 ## 3. iPhone — App Store ($99/year)
 1. Join the Apple Developer Program ($99/year). This is required for any

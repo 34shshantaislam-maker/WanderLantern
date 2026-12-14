@@ -92,7 +92,7 @@ export function AccountScreen(ctx) {
         <View style={styles.panel}>
           <Text style={styles.body}>{t(lang, 'loginToSee')}</Text>
           <Btn title={t(lang, 'login')} onPress={() => go('auth')} />
-          <Btn title={t(lang, 'callUs')} kind="ghost" onPress={() => Linking.openURL('tel:+8801617105850')} />
+          <Btn title={t(lang, 'callUs')} kind="ghost" onPress={() => Linking.openURL('tel:+8801568244774')} />
         </View>
         <MoreLinks ctx={ctx} />
       </ScrollView>

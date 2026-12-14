@@ -1,8 +1,8 @@
 export const SITE = {
   name: 'WanderLantern',
   tagline: 'Book tours easily at best price',
-  phone: '01617105850',
-  phoneHref: 'tel:+8801617105850',
+  phone: '01568244774',
+  phoneHref: 'tel:+8801568244774',
   email: '34sh.shantaislam@gmail.com',
   address: 'Dhaka, Bangladesh',
   facebook: 'https://facebook.com/wanderlantern',

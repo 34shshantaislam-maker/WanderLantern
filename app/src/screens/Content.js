@@ -64,7 +64,7 @@ export function ChatScreen(ctx) {
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
       <Btn title={'← ' + t(lang, 'back')} kind="ghost" small onPress={back} />
       <Text style={[styles.h1, { marginTop: 12 }]}>💬 {t(lang, 'chat')}</Text>
-      <Text style={styles.muted}>{lang === 'bn' ? 'সাধারণত কিছুক্ষণের মধ্যে উত্তর দিই। জরুরি হলে কল করুন 01617105850।' : 'We usually reply shortly. For urgent help call 01617105850.'}</Text>
+      <Text style={styles.muted}>{lang === 'bn' ? 'সাধারণত কিছুক্ষণের মধ্যে উত্তর দিই। জরুরি হলে কল করুন 01568244774।' : 'We usually reply shortly. For urgent help call 01568244774.'}</Text>
       {!thread && !user ? (
         <View>
           <Field label={t(lang, 'name')} value={name} onChangeText={setName} />

@@ -112,7 +112,7 @@ Atlas free tier, env checklist, domain DNS and the image-bundle note.
 Config files: `web/vercel.json`, `render.yaml`, `railway.json`, `nixpacks.toml`.
 
 ## Contact
-Phone: 01617105850 · Email: 34sh.shantaislam@gmail.com · Dhaka, Bangladesh
+Phone: 01568244774 · Email: 34sh.shantaislam@gmail.com · Dhaka, Bangladesh
 
 ## Artwork
 Photorealistic travel photography artwork: wide hero (`web/public/images/hero.webp`) + one image per

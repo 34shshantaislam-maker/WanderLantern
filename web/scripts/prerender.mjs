@@ -61,7 +61,7 @@ for (const r of STATIC_ROUTES) {
     : r.path === '/faq' ? [faqLd()]
     : [breadcrumbLd(base, [['Home', '/'], [r.title.split('|')[0].trim(), r.path]])];
   render({ path: r.path, title: r.title, desc: r.desc, jsonLd,
-    noscript: `<h1>${esc(r.title)}</h1><p>${esc(r.desc)}</p><p><a href="/tours">Browse 75 Bangladesh tour packages</a> · <a href="/destinations">25 destinations</a> · Call 01617105850</p>` });
+    noscript: `<h1>${esc(r.title)}</h1><p>${esc(r.desc)}</p><p><a href="/tours">Browse 75 Bangladesh tour packages</a> · <a href="/destinations">25 destinations</a> · Call 01568244774</p>` });
   count += 1;
 }
 for (const s of SPOTS) {
@@ -74,7 +74,7 @@ for (const p of PACKAGES) {
   const s = spotById(p.spotId);
   render({ path: `/tour/${p.id}`, title: tourTitle(p, s), desc: tourDesc(p, s), image: `/images/spots/${s.id}.webp`,
     jsonLd: [tourLd(base, p, s), productLd(base, p, s), breadcrumbLd(base, [['Home', '/'], ['Tours', '/tours'], [s.name, `/spot/${s.id}`], [p.name, `/tour/${p.id}`]])],
-    noscript: `<h1>${esc(p.name)}</h1><p>${esc(tourDesc(p, s))}</p><h2>Itinerary</h2><ol>${p.itinerary.map((d) => `<li>${esc(d.title)} — ${esc(d.desc)}</li>`).join('')}</ol><p><a href="/spot/${s.id}">More ${esc(s.name)} packages</a> · Call 01617105850 to book.</p>` });
+    noscript: `<h1>${esc(p.name)}</h1><p>${esc(tourDesc(p, s))}</p><h2>Itinerary</h2><ol>${p.itinerary.map((d) => `<li>${esc(d.title)} — ${esc(d.desc)}</li>`).join('')}</ol><p><a href="/spot/${s.id}">More ${esc(s.name)} packages</a> · Call 01568244774 to book.</p>` });
   count += 1;
 }
 for (const b of posts) {
