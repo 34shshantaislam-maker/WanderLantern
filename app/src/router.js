@@ -4,10 +4,15 @@ import { t } from './i18n';
 import { Btn, TourCard, styles } from './components';
 import { ToursScreen, SpotScreen, TourScreen } from './screens/Browse';
 import { AuthScreen, AccountScreen } from './screens/Auth';
+import { BookScreen, PayScreen, BookingsScreen, ReviewScreen } from './screens/Booking';
 
 // Tab + detail routing. Each feature adds its screens here.
 export function renderRoute(ctx, tab, route, Home) {
   const { lang, tours, wishlist, toggleWish, go, setTab } = ctx;
+  if (route?.name === 'book') return <BookScreen {...ctx} routeParams={route.params} />;
+  if (route?.name === 'pay') return <PayScreen {...ctx} routeParams={route.params} />;
+  if (route?.name === 'review') return <ReviewScreen {...ctx} routeParams={route.params} />;
+  if (route?.name === 'bookingsTab') return <BookingsScreen {...ctx} routeParams={route.params} />;
   if (route?.name === 'auth') return <AuthScreen {...ctx} />;
   if (route?.name === 'spot') return <SpotScreen {...ctx} routeParams={route.params} />;
   if (route?.name === 'tour') return <TourScreen {...ctx} routeParams={route.params} />;
@@ -26,6 +31,7 @@ export function renderRoute(ctx, tab, route, Home) {
       </ScrollView>
     );
   }
+  if (tab === 'bookings') return <BookingsScreen {...ctx} routeParams={{}} />;
   if (tab === 'account') return <AccountScreen {...ctx} />;
   return (
     <View style={[styles.screen, styles.content]}>
