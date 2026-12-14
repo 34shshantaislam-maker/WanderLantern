@@ -1,0 +1,10 @@
+# Nixpacks config (Railway). Keep the service root at the repo root:
+# server/src/index.js imports ../../shared, so server/ alone is not enough.
+[phases.setup]
+nixPkgs = ["nodejs_20"]
+
+[phases.install]
+cmds = ["cd server && npm install --omit=dev"]
+
+[start]
+cmd = "node server/src/index.js"

@@ -103,6 +103,11 @@ Reviews are verified-booking only. Notifications are email only. Custom tours ar
   Google Analytics is config-ready: set `VITE_GA_ID` in `web/.env` — no tracking
   script loads until then.
 
+## Deploy
+See [DEPLOY.md](DEPLOY.md) — Vercel (web) + Render/Railway (API) + MongoDB
+Atlas free tier, env checklist, domain DNS and the image-bundle note.
+Config files: `web/vercel.json`, `render.yaml`, `railway.json`, `nixpacks.toml`.
+
 ## Contact
 Phone: 01617105850 · Email: 34sh.shantaislam@gmail.com · Dhaka, Bangladesh
 
