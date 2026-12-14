@@ -85,7 +85,15 @@ app.post('/api/auth/signup', (req, res) => {
   if (!password || password.length < 8) return res.status(400).json({ error: 'Password must be at least 8 characters' });
   if (phone && !isPhone(phone)) return res.status(400).json({ error: 'Invalid phone number' });
   const cleanEmail = email.trim().toLowerCase();
-  if (find('users', (u) => u.email === cleanEmail)) return res.status(409).json({ error: 'An account with this email already exists. Please log in.' });
+  const existing = find('users', (u) => u.email === cleanEmail);
+  if (existing && existing.provider !== 'invited') return res.status(409).json({ error: 'An account with this email already exists. Please log in.' });
+  if (existing) { // staff invited by email: claim the record, keep the role
+    existing.name = name.trim(); existing.phone = phone?.trim() || existing.phone || '';
+    existing.passwordHash = hashPassword(password); existing.provider = 'email';
+    if (roleForEmail(cleanEmail) === 'admin') existing.role = 'admin';
+    update('users', existing);
+    return res.status(201).json({ ok: true, token: signToken(existing), user: publicUser(existing) });
+  }
   const user = insert('users', {
     id: genId('USR'), name: name.trim(), email: cleanEmail, phone: phone?.trim() || '',
     passwordHash: hashPassword(password), provider: 'email', role: roleForEmail(cleanEmail),
@@ -481,7 +489,7 @@ app.get('/api/admin/tours', requireRoles('admin', 'manager'), (req, res) => {
 app.patch('/api/admin/tours/:id', requireRoles('admin', 'manager'), (req, res) => {
   const base = pkgById(req.params.id);
   if (!base) return res.status(404).json({ error: 'Tour not found' });
-  const { price, discount, active, seats } = req.body || {};
+  const { price, discount, active, seats, guideId } = req.body || {};
   if (price !== undefined && (!Number.isFinite(+price) || +price < 100 || +price > 1000000)) return res.status(400).json({ error: 'Price must be 100-1000000 BDT' });
   if (discount !== undefined && (!Number.isFinite(+discount) || +discount < 0 || +discount > 90)) return res.status(400).json({ error: 'Discount must be 0-90%' });
   if (seats !== undefined && (!Number.isInteger(+seats) || +seats < 0 || +seats > 500)) return res.status(400).json({ error: 'Seats must be 0-500 per departure' });
@@ -490,6 +498,11 @@ app.patch('/api/admin/tours/:id', requireRoles('admin', 'manager'), (req, res) =
   if (price !== undefined) edit.price = Math.round(+price);
   if (discount !== undefined) edit.discount = +discount;
   if (active !== undefined) edit.active = Boolean(active);
+  if (guideId !== undefined) {
+    const guide = guideId ? find('users', (u) => u.id === guideId && u.role === 'guide') : null;
+    if (guideId && !guide) return res.status(400).json({ error: 'guideId must be a user with the guide role' });
+    edit.guideId = guide?.id || ''; edit.guideName = guide?.name || '';
+  }
   update('tourEdits', edit);
   if (seats !== undefined) for (const d of base.departures) setSeats(base.id, d.date, +seats);
   const e = effectivePkg(base);
@@ -521,10 +534,19 @@ app.get('/api/admin/bookings', requireRoles('admin', 'manager', 'support'), (req
 app.patch('/api/admin/bookings/:id', requireRoles('admin', 'manager'), async (req, res) => {
   const booking = find('bookings', (b) => b.id === req.params.id);
   if (!booking) return res.status(404).json({ error: 'Booking not found' });
-  const { status } = req.body || {};
-  if (!['requested', 'confirmed', 'completed', 'cancelled'].includes(status)) {
+  const { status, guideId } = req.body || {};
+  if (status === undefined && guideId === undefined) {
+    return res.status(400).json({ error: 'Provide status and/or guideId' });
+  }
+  if (status !== undefined && !['requested', 'confirmed', 'completed', 'cancelled'].includes(status)) {
     return res.status(400).json({ error: 'status must be requested, confirmed, completed or cancelled' });
   }
+  if (guideId !== undefined) {
+    const guide = guideId ? find('users', (u) => u.id === guideId && u.role === 'guide') : null;
+    if (guideId && !guide) return res.status(400).json({ error: 'guideId must be a user with the guide role' });
+    booking.guideId = guide?.id || ''; booking.guideName = guide?.name || '';
+  }
+  if (status === undefined) { update('bookings', booking); return res.json({ ok: true, booking: bookingView(booking) }); }
   if (booking.status === 'cancelled' && status !== 'cancelled') {
     return res.status(409).json({ error: 'A cancelled booking cannot be reopened; create a new booking.' });
   }
@@ -544,6 +566,63 @@ app.patch('/api/admin/bookings/:id', requireRoles('admin', 'manager'), async (re
 app.get('/api/admin/users', requireRoles('admin', 'manager'), (req, res) => {
   res.json(state.users.map((u) => ({ ...publicUser(u),
     bookings: state.bookings.filter((b) => b.userId === u.id).length })));
+});
+
+
+// ---------- Staff roles: admin / manager / guide / support ----------
+const ALL_ROLES = [...STAFF_ROLES, 'customer'];
+app.get('/api/admin/staff', requireRoles('admin', 'manager'), (req, res) => {
+  res.json(state.users.filter((u) => STAFF_ROLES.includes(u.role)).map((u) => ({
+    ...publicUser(u), invited: u.provider === 'invited',
+    assignedBookings: state.bookings.filter((b) => b.guideId === u.id).length,
+  })));
+});
+app.get('/api/admin/guides', requireRoles('admin', 'manager'), (req, res) => {
+  res.json(state.users.filter((u) => u.role === 'guide').map(publicUser));
+});
+// Assign a role by email. Unknown emails become an invited record the person
+// claims by signing up with that email (role is kept).
+app.post('/api/admin/staff', requireRoles('admin'), (req, res) => {
+  const email = String(req.body?.email || '').trim().toLowerCase();
+  const role = String(req.body?.role || '');
+  if (!isEmail(email)) return res.status(400).json({ error: 'Valid email is required' });
+  if (!ALL_ROLES.includes(role)) return res.status(400).json({ error: `role must be one of ${ALL_ROLES.join(', ')}` });
+  if (req.user && req.user.email === email && role !== 'admin') {
+    return res.status(400).json({ error: 'You cannot remove your own admin role' });
+  }
+  let user = find('users', (u) => u.email === email);
+  if (!user) {
+    user = insert('users', { id: genId('USR'), name: String(req.body?.name || email.split('@')[0]).trim(),
+      email, phone: '', passwordHash: '', provider: 'invited', role, wishlist: [], createdAt: nowIso() });
+    return res.status(201).json({ ok: true, invited: true, user: publicUser(user),
+      note: 'Invited. They get this role when they sign up with this email.' });
+  }
+  user.role = roleForEmail(email) === 'admin' ? 'admin' : role;
+  update('users', user);
+  res.json({ ok: true, invited: user.provider === 'invited', user: publicUser(user) });
+});
+app.patch('/api/admin/staff/:id', requireRoles('admin'), (req, res) => {
+  const user = find('users', (u) => u.id === req.params.id);
+  if (!user) return res.status(404).json({ error: 'User not found' });
+  const role = String(req.body?.role || '');
+  if (!ALL_ROLES.includes(role)) return res.status(400).json({ error: `role must be one of ${ALL_ROLES.join(', ')}` });
+  if (req.user && req.user.id === user.id && role !== 'admin') {
+    return res.status(400).json({ error: 'You cannot remove your own admin role' });
+  }
+  user.role = roleForEmail(user.email) === 'admin' ? 'admin' : role;
+  update('users', user);
+  res.json({ ok: true, user: publicUser(user) });
+});
+// Guide view: only tours/bookings assigned to this guide.
+app.get('/api/admin/my-tours', requireRoles('guide'), (req, res) => {
+  const myTourIds = new Set(state.tourEdits.filter((e) => e.guideId === req.user.id).map((e) => e.id));
+  res.json({
+    tours: PACKAGES.filter((p) => myTourIds.has(p.id)).map((p) => ({
+      ...effectivePkg(p), spotName: spotById(p.spotId)?.name || '', departures: availability(p) })),
+    bookings: state.bookings
+      .filter((b) => b.guideId === req.user.id || myTourIds.has(b.tourId))
+      .sort((a, b) => a.date.localeCompare(b.date)).map(bookingView),
+  });
 });
 
 

@@ -58,7 +58,7 @@ function userFromRequest(req) {
 export function authOptional(req, res, next) { req.user = userFromRequest(req); next(); }
 export function authRequired(req, res, next) {
   req.user = userFromRequest(req);
-  if (!req.user) return res.status(403).json({ error: 'Staff login required' });
+  if (!req.user) return res.status(401).json({ error: 'Login required' });
   next();
 }
 // Admin access: ADMIN_TOKEN header (for payment verification etc.) or an

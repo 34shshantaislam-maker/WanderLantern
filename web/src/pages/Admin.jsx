@@ -53,6 +53,7 @@ function Overview({ go }) {
 
 function ToursManage() {
   const [tours, error, reload] = useAdminData('/api/admin/tours');
+  const [guides] = useAdminData('/api/admin/guides');
   const [spots, , reloadSpots] = useAdminData('/api/admin/spots');
   const [q, setQ] = useState('');
   const [draft, setDraft] = useState({});
@@ -67,6 +68,7 @@ function ToursManage() {
         price: d.price !== undefined ? +d.price : undefined,
         discount: d.discount !== undefined ? +d.discount : undefined,
         seats: d.seats !== undefined && d.seats !== '' ? +d.seats : undefined,
+        guideId: d.guideId !== undefined ? d.guideId : undefined,
         active: d.active !== undefined ? d.active : undefined,
       } });
       setMsg(`Saved ${p.name} — public site updated.`); reload();
@@ -81,7 +83,7 @@ function ToursManage() {
     <div className="field" style={{ maxWidth: 380, marginBottom: 14 }}><label>Search tours</label>
       <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Sajek, Cox's Bazar…" /></div>
     <div className="panel"><h3>Tours ({list.length}) — price, discount, seats per departure, live switch</h3>
-      <div className="table-wrap"><table className="tbl"><thead><tr><th>Tour</th><th>Price ৳</th><th>Disc %</th><th>Seats left (next dates)</th><th>Set seats</th><th>Live</th><th></th></tr></thead>
+      <div className="table-wrap"><table className="tbl"><thead><tr><th>Tour</th><th>Price ৳</th><th>Disc %</th><th>Seats left (next dates)</th><th>Set seats</th><th>Guide</th><th>Live</th><th></th></tr></thead>
         <tbody>{list.map((p) => { const d = draft[p.id] || {}; const set = (k, v) => setDraft({ ...draft, [p.id]: { ...d, [k]: v } }); return (
           <tr key={p.id} className={p.active ? '' : 'row-off'}>
             <td><b>{p.name}</b><br /><small>{p.spotName} · {p.tier} · {p.days}d{!p.spotActive && ' · spot hidden'}</small></td>
@@ -89,6 +91,8 @@ function ToursManage() {
             <td><input className="tbl-input sm" type="number" value={d.discount ?? p.discount} onChange={(e) => set('discount', e.target.value)} /></td>
             <td>{p.departures.slice(0, 3).map((x) => `${x.date.slice(5)}: ${x.seatsLeft}`).join(' · ')}</td>
             <td><input className="tbl-input sm" type="number" placeholder="all dates" value={d.seats ?? ''} onChange={(e) => set('seats', e.target.value)} /></td>
+            <td><select className="tbl-input" value={d.guideId ?? p.guideId ?? ''} onChange={(e) => set('guideId', e.target.value)} aria-label="Guide">
+              <option value="">No guide</option>{(guides || []).map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</select></td>
             <td><input type="checkbox" checked={d.active ?? p.active} onChange={(e) => set('active', e.target.checked)} aria-label="Live" /></td>
             <td><button className="btn small" onClick={() => save(p)}>Save</button></td>
           </tr>); })}</tbody></table></div></div>
@@ -103,6 +107,7 @@ function ToursManage() {
 export function BookingsManage({ readOnly = false, guideOnly = false }) {
   const path = guideOnly ? '/api/admin/my-tours' : '/api/admin/bookings';
   const [rows, error, reload] = useAdminData(path);
+  const [guides] = useAdminData(guideOnly || readOnly ? '/api/admin/me' : '/api/admin/guides');
   const [msg, setMsg] = useState('');
   const [status, setStatus] = useState('');
   if (error) return <div className="notice">{error}</div>;
@@ -129,7 +134,11 @@ export function BookingsManage({ readOnly = false, guideOnly = false }) {
           <td>{b.tourName}<br /><small>{b.date}</small></td><td>{b.people}</td>
           <td>{fmtBDT(b.total)}<br /><small>adv {fmtBDT(b.advance)} · cash {fmtBDT(b.cashOnDay)}{b.couponCode ? ` · ${b.couponCode}` : ''}</small></td>
           <td><StatusBadge s={b.paymentStatus} /></td>
-          <td>{b.guideName || '—'}</td>
+          <td>{readOnly || guideOnly ? (b.guideName || '—') :
+            <select className="tbl-input" value={b.guideId || ''} aria-label="Assign guide"
+              onChange={async (e) => { try { await api(`/api/admin/bookings/${b.id}`, { method: 'PATCH', body: { guideId: e.target.value } }); setMsg(`Guide updated for ${b.id}.`); reload(); } catch (err) { setMsg(err.message); } }}>
+              <option value="">No guide</option>{(Array.isArray(guides) ? guides : []).map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
+            </select>}</td>
           <td>{readOnly || guideOnly ? <StatusBadge s={b.status} /> :
             <select className="tbl-input" value={b.status} onChange={(e) => setBookingStatus(b, e.target.value)} aria-label="Booking status">
               {['requested', 'confirmed', 'completed', 'cancelled'].map((s) => <option key={s}>{s}</option>)}
@@ -175,15 +184,71 @@ function UsersManage() {
         <td>{u.createdAt ? new Date(u.createdAt).toLocaleDateString() : '—'}</td></tr>)}</tbody></table></div>}</div>;
 }
 
+function StaffManage({ canAssign }) {
+  const [rows, error, reload] = useAdminData('/api/admin/staff');
+  const [form, setForm] = useState({ email: '', name: '', role: 'support' });
+  const [msg, setMsg] = useState('');
+  if (error) return <div className="notice">{error}</div>;
+  if (!rows) return <p>Loading…</p>;
+  const assign = async (e) => {
+    e.preventDefault();
+    try { const d = await api('/api/admin/staff', { method: 'POST', body: form });
+      setMsg(d.note || `${d.user.email} is now ${d.user.role}.`); setForm({ email: '', name: '', role: 'support' }); reload(); }
+    catch (err) { setMsg(err.message); }
+  };
+  const change = async (u, role) => {
+    try { await api(`/api/admin/staff/${u.id}`, { method: 'PATCH', body: { role } }); setMsg(`${u.email} is now ${role}.`); reload(); }
+    catch (err) { setMsg(err.message); reload(); }
+  };
+  return <>
+    {msg && <div className="success" style={{ marginBottom: 14 }}>{msg}</div>}
+    <div className="panel"><h3>Staff ({rows.length})</h3>
+      <p style={{ color: 'var(--muted)', lineHeight: 1.6 }}>Admin: everything. Manager: tours, bookings, payments, offers, content, analytics. Guide: only assigned tours/bookings. Support: live chat + bookings read-only.</p>
+      {rows.length === 0 ? <p style={{ color: 'var(--muted)' }}>No staff accounts yet — assign the first one below.</p> :
+      <div className="table-wrap"><table className="tbl"><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Assigned bookings</th><th>Status</th></tr></thead>
+        <tbody>{rows.map((u) => <tr key={u.id}><td><b>{u.name}</b></td><td>{u.email}</td>
+          <td>{canAssign ? <select className="tbl-input" value={u.role} onChange={(e) => change(u, e.target.value)} aria-label="Role">
+            {['admin', 'manager', 'guide', 'support', 'customer'].map((r) => <option key={r}>{r}</option>)}</select>
+            : <span className="badge sky">{u.role}</span>}</td>
+          <td>{u.assignedBookings}</td><td>{u.invited ? <span className="badge amber">invited — not signed up yet</span> : <span className="badge">active</span>}</td></tr>)}</tbody></table></div>}
+    </div>
+    {canAssign && <form className="panel" onSubmit={assign}><h3>Assign role by email</h3>
+      <div className="form-grid">
+        <div className="field"><label>Email</label><input type="email" required value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder="staff@example.com" /></div>
+        <div className="field"><label>Name (for new invite)</label><input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></div>
+        <div className="field"><label>Role</label><select value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })}>
+          {['admin', 'manager', 'guide', 'support'].map((r) => <option key={r}>{r}</option>)}</select></div>
+      </div>
+      <button className="btn" type="submit" style={{ marginTop: 16 }}>Assign role</button>
+      <p style={{ color: 'var(--muted)' }}>If they have no account yet, they get this role when they sign up with this email.</p>
+    </form>}
+  </>;
+}
+
+function MyTours() {
+  const [data, error] = useAdminData('/api/admin/my-tours');
+  if (error) return <div className="notice">{error}</div>;
+  if (!data) return <p>Loading…</p>;
+  return <>
+    <div className="panel"><h3>My assigned tours ({data.tours.length})</h3>
+      {data.tours.length === 0 ? <p style={{ color: 'var(--muted)' }}>No tours assigned to you yet. An admin or manager assigns guides from Tours &amp; spots.</p> :
+      <div className="table-wrap"><table className="tbl"><thead><tr><th>Tour</th><th>Spot</th><th>Next departures</th></tr></thead>
+        <tbody>{data.tours.map((p) => <tr key={p.id}><td><b>{p.name}</b></td><td>{p.spotName}</td>
+          <td>{p.departures.slice(0, 3).map((d) => `${d.date} (${d.seatsLeft} seats left)`).join(' · ')}</td></tr>)}</tbody></table></div>}
+    </div>
+    <BookingsManage guideOnly />
+  </>;
+}
+
 export const TABS_BY_ROLE = {
-  admin: ['overview', 'tours', 'bookings', 'payments', 'users'],
-  manager: ['overview', 'tours', 'bookings', 'payments', 'users'],
+  admin: ['overview', 'tours', 'bookings', 'payments', 'users', 'staff'],
+  manager: ['overview', 'tours', 'bookings', 'payments', 'users', 'staff'],
   guide: ['my-tours'],
   support: ['bookings'],
 };
 export const TAB_LABELS = {
   overview: 'Overview', tours: 'Tours & spots', bookings: 'Bookings', payments: 'Payments',
-  users: 'Users', 'my-tours': 'My tours',
+  users: 'Users', staff: 'Staff', 'my-tours': 'My tours',
 };
 
 export default function Admin() {
@@ -228,7 +293,8 @@ export default function Admin() {
     {active === 'overview' && <Overview go={setTab} />}
     {active === 'tours' && <ToursManage />}
     {active === 'bookings' && <BookingsManage readOnly={role === 'support'} />}
-    {active === 'my-tours' && <BookingsManage guideOnly />}
+    {active === 'my-tours' && <MyTours />}
+    {active === 'staff' && <StaffManage canAssign={role === 'admin'} />}
     {active === 'payments' && <PaymentsManage />}
     {active === 'users' && <UsersManage />}
   </div></main>;
