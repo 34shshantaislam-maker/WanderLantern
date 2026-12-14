@@ -7,6 +7,7 @@ import { SITE, fmtBDT } from '../config.js';
 import { api, useAuth } from '../auth.jsx';
 import { PaymentPanel } from './Payment.jsx';
 import { WaitlistForm } from './MyBookings.jsx';
+import { ReviewsSection } from './Wishlist.jsx';
 
 function Weather({ spot }) {
   const { t, lang } = useLang();
@@ -105,7 +106,7 @@ export function TourPage() {
             <div className="panel"><h3>{t('included')}</h3><ul className="checklist">{pkg.inclusions.map(x => <li key={x}><Icon n="check" />{x}</li>)}</ul></div>
             <div className="panel"><h3>{t('excluded')}</h3><ul className="checklist">{pkg.exclusions.map(x => <li key={x}><Icon n="x" />{x}</li>)}</ul></div>
           </div>
-          <Weather spot={spot} /><MapPanel spot={spot} /><Policy />
+          <Weather spot={spot} /><MapPanel spot={spot} /><Policy /><ReviewsSection pkg={pkg} />
         </div>
         <aside className="sticky">
           <div className="panel">

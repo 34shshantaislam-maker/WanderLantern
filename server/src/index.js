@@ -14,7 +14,7 @@ app.use(express.json({ limit: '200kb' }));
 if (process.env.MONGODB_URI) {
   mongoose.connect(process.env.MONGODB_URI)
     .then(async () => {
-      setDbReady({ users: models.User, bookings: models.Booking, messages: models.Message, payments: models.Payment, waitlist: models.Waitlist });
+      setDbReady({ users: models.User, bookings: models.Booking, messages: models.Message, payments: models.Payment, waitlist: models.Waitlist, reviews: models.Review });
       await loadFromMongo();
       console.log('MongoDB connected');
     })
@@ -325,6 +325,63 @@ app.patch('/api/admin/bookings/:id', adminRequired, (req, res) => {
   if (req.body?.status !== 'completed') return res.status(400).json({ error: 'Only status=completed is supported here' });
   booking.status = 'completed'; update('bookings', booking);
   res.json({ ok: true, booking: bookingView(booking) });
+});
+
+
+// ---------- Wishlist (account-synced) + verified reviews ----------
+app.get('/api/wishlist', authRequired, (req, res) => res.json({ tourIds: req.user.wishlist || [] }));
+app.put('/api/wishlist', authRequired, (req, res) => {
+  const ids = Array.isArray(req.body?.tourIds) ? req.body.tourIds.filter((id) => pkgById(id)) : null;
+  if (!ids) return res.status(400).json({ error: 'tourIds array is required' });
+  req.user.wishlist = [...new Set(ids)];
+  update('users', req.user);
+  res.json({ ok: true, tourIds: req.user.wishlist });
+});
+app.post('/api/wishlist', authRequired, (req, res) => {
+  const { tourId } = req.body || {};
+  if (!pkgById(tourId)) return res.status(400).json({ error: 'Valid tourId is required' });
+  req.user.wishlist = [...new Set([...(req.user.wishlist || []), tourId])];
+  update('users', req.user);
+  res.json({ ok: true, tourIds: req.user.wishlist });
+});
+app.delete('/api/wishlist/:tourId', authRequired, (req, res) => {
+  req.user.wishlist = (req.user.wishlist || []).filter((id) => id !== req.params.tourId);
+  update('users', req.user);
+  res.json({ ok: true, tourIds: req.user.wishlist });
+});
+app.get('/api/tours/:id/reviews', (req, res) => {
+  const pkg = pkgById(req.params.id);
+  if (!pkg) return res.status(404).json({ error: 'Tour not found' });
+  const seed = REVIEWS.filter((r) => r.tour === pkg.name)
+    .map((r) => ({ name: r.name, place: r.place, rating: r.rating, text: r.text, verified: true, seed: true }));
+  const userReviews = filter('reviews', (r) => r.tourId === pkg.id)
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .map((r) => ({ id: r.id, name: r.name, rating: r.rating, text: r.text, verified: true, createdAt: r.createdAt }));
+  const all = [...userReviews, ...seed];
+  res.json({ tourId: pkg.id, count: all.length,
+    average: all.length ? +(all.reduce((a, r) => a + r.rating, 0) / all.length).toFixed(1) : null,
+    reviews: all });
+});
+app.post('/api/tours/:id/reviews', authRequired, (req, res) => {
+  const pkg = pkgById(req.params.id);
+  if (!pkg) return res.status(404).json({ error: 'Tour not found' });
+  const rating = Number(req.body?.rating);
+  const text = String(req.body?.text || '').trim();
+  if (!Number.isInteger(rating) || rating < 1 || rating > 5) return res.status(400).json({ error: 'Rating must be 1-5 stars' });
+  if (text.length < 3 || text.length > 1000) return res.status(400).json({ error: 'Review text must be 3-1000 characters' });
+  // Verified-booking only: payment verified OR tour completed, never cancelled.
+  const booking = find('bookings', (b) => b.userId === req.user.id && b.tourId === pkg.id
+    && b.status !== 'cancelled' && (b.paymentStatus === 'verified' || b.status === 'completed'));
+  if (!booking) return res.status(403).json({ error: 'Only travellers with a verified or completed booking for this tour can review it.' });
+  let review = find('reviews', (r) => r.userId === req.user.id && r.tourId === pkg.id);
+  if (review) {
+    review.rating = rating; review.text = text; review.bookingId = booking.id;
+    update('reviews', review);
+    return res.json({ ok: true, review, updated: true });
+  }
+  review = insert('reviews', { id: genId('REV'), userId: req.user.id, tourId: pkg.id,
+    bookingId: booking.id, name: req.user.name, rating, text, verified: true, createdAt: nowIso() });
+  res.status(201).json({ ok: true, review });
 });
 
 app.post('/api/messages', (req, res) => {

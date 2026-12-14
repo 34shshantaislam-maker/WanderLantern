@@ -1,8 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, NavLink } from 'react-router-dom';
 import { SITE, fmtBDT } from './config.js';
 import { useLang } from './i18n.jsx';
-import { useAuth } from './auth.jsx';
+import { useAuth, api } from './auth.jsx';
 
 const paths = {
   pin:'M12 21s-7-5.5-7-11a7 7 0 1 1 14 0c0 5.5-7 11-7 11z M12 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z',
@@ -44,6 +44,7 @@ export function Logo({ size = 42 }) {
 export function Header() {
   const { lang, setLang, t } = useLang();
   const { user } = useAuth();
+  const [wish] = useWishlist();
   const [open, setOpen] = useState(false);
   const links = [['/', t('home')], ['/tours', t('tours')], ['/destinations', t('destinations')], ['/offers', t('offers')], ['/blog', t('blog')], ['/corporate', t('corporate')], ['/about', t('about')], ['/contact', t('contact')]];
   return (
@@ -57,6 +58,7 @@ export function Header() {
         <button className={lang === 'en' ? 'on' : ''} onClick={() => setLang('en')}>EN</button>
         <button className={lang === 'bn' ? 'on' : ''} onClick={() => setLang('bn')}>বাংলা</button>
       </div>
+      <Link to="/wishlist" className="acct-link" aria-label={t('wishlist')}><Icon n="heart" s={17} />{wish.length > 0 ? ` ${wish.length}` : ''}</Link>
       {user
         ? <Link to="/profile" className="acct-link">{user.name.split(' ')[0]}</Link>
         : <Link to="/login" className="acct-link">{t('login')}</Link>}
@@ -144,9 +146,40 @@ export function SpotImage({ spot, title = '', variant = 0 }) {
 
 export const Stars = ({ r }) => <span className="stars" aria-label={`${r} stars`}>{'★'.repeat(Math.round(r))}<span style={{ color: '#d7e5dd' }}>{'★'.repeat(5 - Math.round(r))}</span></span>;
 
+let wishSyncedFor = '';
 export function useWishlist() {
+  const { user } = useAuth();
   const [wish, setWish] = useState(() => JSON.parse(localStorage.getItem('wl-wish') || '[]'));
-  const toggle = (id) => setWish((w) => { const n = w.includes(id) ? w.filter((x) => x !== id) : [...w, id]; localStorage.setItem('wl-wish', JSON.stringify(n)); return n; });
+  useEffect(() => {
+    const sync = () => setWish(JSON.parse(localStorage.getItem('wl-wish') || '[]'));
+    window.addEventListener('wl-wish-change', sync);
+    window.addEventListener('storage', sync);
+    return () => { window.removeEventListener('wl-wish-change', sync); window.removeEventListener('storage', sync); };
+  }, []);
+  // Logged in: merge guest saves with the account wishlist and keep them synced.
+  useEffect(() => {
+    if (!user || wishSyncedFor === user.id) return;
+    wishSyncedFor = user.id;
+    api('/api/wishlist').then((d) => {
+      const local = JSON.parse(localStorage.getItem('wl-wish') || '[]');
+      const merged = [...new Set([...local, ...(d.tourIds || [])])];
+      localStorage.setItem('wl-wish', JSON.stringify(merged));
+      window.dispatchEvent(new Event('wl-wish-change'));
+      if (merged.length !== (d.tourIds || []).length) api('/api/wishlist', { method: 'PUT', body: { tourIds: merged } }).catch(() => {});
+    }).catch(() => { wishSyncedFor = ''; });
+  }, [user]);
+  const toggle = (id) => {
+    const cur = JSON.parse(localStorage.getItem('wl-wish') || '[]');
+    const adding = !cur.includes(id);
+    const n = adding ? [...cur, id] : cur.filter((x) => x !== id);
+    localStorage.setItem('wl-wish', JSON.stringify(n));
+    setWish(n);
+    window.dispatchEvent(new Event('wl-wish-change'));
+    if (user) {
+      (adding ? api('/api/wishlist', { method: 'POST', body: { tourId: id } })
+              : api(`/api/wishlist/${id}`, { method: 'DELETE' })).catch(() => {});
+    }
+  };
   return [wish, toggle];
 }
 

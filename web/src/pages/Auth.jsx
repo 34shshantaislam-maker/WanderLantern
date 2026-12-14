@@ -140,6 +140,7 @@ export function Profile() {
         <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginTop: 20 }}>
           <button className="btn" type="submit" disabled={busy}>{busy ? '…' : t('saveProfile')}</button>
           <Link className="btn ghost" to="/my-bookings">{t('myBookings')}</Link>
+          <Link className="btn ghost" to="/wishlist">{t('wishlist')}</Link>
           <Link className="btn ghost" to="/tours"><Icon n="compass" s={16} />{t('tours')}</Link>
           <button className="btn ghost" type="button" onClick={async () => { await logout(); navigate('/'); }}>{t('logout')}</button>
         </div>

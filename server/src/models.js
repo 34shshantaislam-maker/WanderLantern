@@ -41,3 +41,7 @@ export const Waitlist = mongoose.models.Waitlist || mongoose.model('Waitlist', s
   status: { type: String, default: 'waiting' }, // waiting -> seat_available / cancelled
   notifiedAt: String, note: String,
 }));
+export const Review = mongoose.models.Review || mongoose.model('Review', schema({
+  userId: String, tourId: String, bookingId: String, name: String,
+  rating: Number, text: String, verified: { type: Boolean, default: true },
+}));
