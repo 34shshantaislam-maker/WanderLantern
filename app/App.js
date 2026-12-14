@@ -7,6 +7,8 @@ import { loadCatalog } from './src/api';
 import { cache } from './src/storage';
 import { Btn, Loading, styles } from './src/components';
 import Home from './src/screens/Home';
+import { restoreSession } from './src/screens/Auth';
+import { api } from './src/api';
 
 const TABS = [
   { id: 'home', icon: '🏠' }, { id: 'tours', icon: '🧭' }, { id: 'wishlist', icon: '❤️' },
@@ -31,6 +33,7 @@ export default function App() {
       setWishlist(await cache.get('wishlist', []));
       const saved = await cache.get('catalog', null);
       if (saved) setCatalog({ ...saved, online: false });
+      restoreSession(setUser, setWishlist);
       const fresh = await loadCatalog();
       setCatalog(fresh);
       if (fresh.online) cache.set('catalog', { spots: fresh.spots, tours: fresh.tours });
@@ -42,12 +45,13 @@ export default function App() {
     setWishlist((prev) => {
       const next = prev.includes(tourId) ? prev.filter((x) => x !== tourId) : [...prev, tourId];
       cache.set('wishlist', next);
+      api('/api/wishlist', { method: 'PUT', body: { tourIds: next } }).catch(() => {});
       return next;
     });
   }, []);
 
   const ctx = { lang, go, back, wishlist, toggleWish, user, setUser, notice, setNotice,
-    spots: catalog?.spots || [], tours: catalog?.tours || [], online: !!catalog?.online, setTab };
+    spots: catalog?.spots || [], tours: catalog?.tours || [], online: !!catalog?.online, setTab, setWishlist };
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: C.greenDark }}>
