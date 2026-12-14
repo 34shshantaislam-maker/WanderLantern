@@ -303,15 +303,81 @@ function OffersManage() {
   </>;
 }
 
+
+function ChatInbox() {
+  const [data, error, reload] = useAdminData('/api/admin/chat/threads');
+  const [selected, setSelected] = useState('');
+  const [conv, setConv] = useState(null);
+  const [text, setText] = useState('');
+  const [msg, setMsg] = useState('');
+  const loadConv = async (id) => {
+    try { const d = await api(`/api/admin/chat/threads/${id}/messages`); setConv(d); } catch (e) { setMsg(e.message); }
+  };
+  useEffect(() => {
+    const iv = setInterval(() => { reload(); if (selected) loadConv(selected); }, 4000);
+    return () => clearInterval(iv);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selected]);
+  if (error) return <div className="notice">{error}</div>;
+  if (!data) return <p>Loading…</p>;
+  const threads = data.threads || [];
+  const openThread = (id) => { setSelected(id); loadConv(id); setTimeout(reload, 300); };
+  const reply = async (e) => {
+    e.preventDefault();
+    if (!text.trim() || !selected) return;
+    try { await api(`/api/admin/chat/threads/${selected}/messages`, { method: 'POST', body: { text: text.trim() } });
+      setText(''); loadConv(selected); reload(); } catch (err) { setMsg(err.message); }
+  };
+  const setStatus = async (status) => {
+    try { await api(`/api/admin/chat/threads/${selected}`, { method: 'PATCH', body: { status } });
+      loadConv(selected); reload(); } catch (err) { setMsg(err.message); }
+  };
+  return <>
+    {msg && <div className="success" style={{ marginBottom: 14 }}>{msg}</div>}
+    <div className="inbox">
+      <div className="panel" style={{ marginBottom: 0 }}><h3>Support inbox ({threads.length}){data.unread > 0 && ` · ${data.unread} unread`}</h3>
+        {threads.length === 0 ? <p style={{ color: 'var(--muted)' }}>No chat threads yet. Customer messages from the live chat widget appear here.</p> :
+        <div className="thread-list">{threads.map((t) => (
+          <button key={t.id} className={`thread-item ${selected === t.id ? 'on' : ''}`} onClick={() => openThread(t.id)}>
+            <b><span>{t.name}</span>{t.unreadForSupport > 0 && <span className="chat-dot">{t.unreadForSupport}</span>}</b>
+            <small>{t.email || t.phone || t.id} · {t.status}</small>
+            <small>{t.lastMessage}</small>
+          </button>))}</div>}
+      </div>
+      <div className="panel" style={{ marginBottom: 0 }}>
+        {!conv ? <p style={{ color: 'var(--muted)' }}>Select a conversation to read and reply.</p> : <>
+          <div className="sec-head" style={{ marginBottom: 8 }}>
+            <div><h3 style={{ margin: 0 }}>{conv.thread.name}</h3>
+              <small style={{ color: 'var(--muted)' }}>{conv.thread.email}{conv.thread.phone ? ` · ${conv.thread.phone}` : ''} · {conv.thread.id}</small></div>
+            <span className="row-actions"><StatusBadge s={conv.thread.status} />
+              <button className="btn small ghost" onClick={() => setStatus(conv.thread.status === 'open' ? 'closed' : 'open')}>
+                {conv.thread.status === 'open' ? 'Close thread' : 'Reopen'}</button></span>
+          </div>
+          <div className="chat-msgs" style={{ borderRadius: 14, maxHeight: 380 }}>
+            {conv.messages.map((m) => (
+              <div key={m.id} className={`chat-msg ${m.sender === 'support' ? 'customer' : 'support'}`}>
+                <p>{m.text}</p><small>{m.senderName} · {new Date(m.createdAt).toLocaleString()}</small>
+              </div>))}
+          </div>
+          <form className="chat-send" style={{ borderTop: 0, padding: '12px 0 0' }} onSubmit={reply}>
+            <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Reply to customer…" aria-label="Reply" />
+            <button className="btn small" type="submit" disabled={!text.trim()}>Send reply</button>
+          </form>
+        </>}
+      </div>
+    </div>
+  </>;
+}
+
 export const TABS_BY_ROLE = {
-  admin: ['overview', 'tours', 'bookings', 'payments', 'users', 'offers', 'staff'],
-  manager: ['overview', 'tours', 'bookings', 'payments', 'users', 'offers', 'staff'],
+  admin: ['overview', 'tours', 'bookings', 'payments', 'users', 'offers', 'chat', 'staff'],
+  manager: ['overview', 'tours', 'bookings', 'payments', 'users', 'offers', 'chat', 'staff'],
   guide: ['my-tours'],
-  support: ['bookings'],
+  support: ['chat', 'bookings'],
 };
 export const TAB_LABELS = {
   overview: 'Overview', tours: 'Tours & spots', bookings: 'Bookings', payments: 'Payments',
-  users: 'Users', offers: 'Offers', staff: 'Staff', 'my-tours': 'My tours',
+  users: 'Users', offers: 'Offers', chat: 'Live chat', staff: 'Staff', 'my-tours': 'My tours',
 };
 
 export default function Admin() {
@@ -320,7 +386,15 @@ export default function Admin() {
   const [tokenMode, setTokenMode] = useState(hasAdminToken());
   const [tokenInput, setTokenInput] = useState('');
   const [tab, setTab] = useState('');
+  const [chatUnread, setChatUnread] = useState(0);
   const role = tokenMode ? 'admin' : (user && STAFF.includes(user.role) ? user.role : null);
+  useEffect(() => {
+    if (!role || role === 'guide') return undefined;
+    const load = () => api('/api/admin/chat/threads').then((d) => setChatUnread(d.unread || 0)).catch(() => {});
+    load();
+    const iv = setInterval(load, 5000);
+    return () => clearInterval(iv);
+  }, [role, tab]);
   const tabs = role ? TABS_BY_ROLE[role] : [];
   const active = tabs.includes(tab) ? tab : tabs[0];
 
@@ -351,13 +425,14 @@ export default function Admin() {
     </div>
     <div className="admin-tabs" role="tablist">
       {tabs.map((x) => <button key={x} role="tab" aria-selected={active === x}
-        className={active === x ? 'on' : ''} onClick={() => setTab(x)}>{TAB_LABELS[x]}</button>)}
+        className={active === x ? 'on' : ''} onClick={() => setTab(x)}>{TAB_LABELS[x]}{x === 'chat' && chatUnread > 0 && <span className="dot">{chatUnread}</span>}</button>)}
     </div>
     {active === 'overview' && <Overview go={setTab} />}
     {active === 'tours' && <ToursManage />}
     {active === 'bookings' && <BookingsManage readOnly={role === 'support'} />}
     {active === 'my-tours' && <MyTours />}
     {active === 'offers' && <OffersManage />}
+    {active === 'chat' && <ChatInbox />}
     {active === 'staff' && <StaffManage canAssign={role === 'admin'} />}
     {active === 'payments' && <PaymentsManage />}
     {active === 'users' && <UsersManage />}

@@ -1,4 +1,5 @@
 import express from 'express';
+import crypto from 'node:crypto';
 import cors from 'cors';
 import mongoose from 'mongoose';
 import { SPOTS, PACKAGES, BLOG, REVIEWS, OFFERS, spotById, pkgById } from '../../shared/data.js';
@@ -701,6 +702,88 @@ app.delete('/api/admin/coupons/:id', requireRoles('admin', 'manager'), (req, res
   if (!find('coupons', (c) => c.id === req.params.id)) return res.status(404).json({ error: 'Coupon not found' });
   remove('coupons', req.params.id);
   res.json({ ok: true });
+});
+
+
+// ---------- Live chat: customer widget + support inbox (polling) ----------
+const threadView = (t) => { const { guestKey, ...rest } = t; return rest; };
+const threadMessages = (id) => filter('chatMessages', (m) => m.threadId === id)
+  .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+function addChatMessage(thread, sender, senderName, text) {
+  const msg = insert('chatMessages', { id: genId('CHAT'), threadId: thread.id, sender,
+    senderName, text, createdAt: nowIso() });
+  thread.lastMessage = text.slice(0, 120); thread.lastMessageAt = msg.createdAt;
+  if (sender === 'customer') thread.unreadForSupport = (thread.unreadForSupport || 0) + 1;
+  else thread.unreadForCustomer = (thread.unreadForCustomer || 0) + 1;
+  update('chatThreads', thread);
+  return msg;
+}
+function customerThreadAccess(req, thread) {
+  if (!thread) return false;
+  if (req.user && thread.userId && thread.userId === req.user.id) return true;
+  const key = req.body?.guestKey || req.query?.guestKey || req.headers['x-chat-key'];
+  return Boolean(key && thread.guestKey && key === thread.guestKey);
+}
+app.post('/api/chat/threads', authOptional, (req, res) => {
+  const name = String(req.body?.name || req.user?.name || '').trim();
+  const email = String(req.body?.email || req.user?.email || '').trim().toLowerCase();
+  const phone = String(req.body?.phone || req.user?.phone || '').trim();
+  const message = String(req.body?.message || '').trim();
+  if (!name) return res.status(400).json({ error: 'Your name is required' });
+  if (email && !isEmail(email)) return res.status(400).json({ error: 'Invalid email address' });
+  if (phone && !isPhone(phone)) return res.status(400).json({ error: 'Invalid phone number' });
+  if (message.length < 1 || message.length > 2000) return res.status(400).json({ error: 'Message must be 1-2000 characters' });
+  let thread = req.user
+    ? find('chatThreads', (t) => t.userId === req.user.id && t.status === 'open') : null;
+  if (!thread) {
+    thread = insert('chatThreads', { id: genId('THR'), userId: req.user?.id || '',
+      guestKey: crypto.randomBytes(16).toString('hex'), name, email, phone, status: 'open',
+      unreadForSupport: 0, unreadForCustomer: 0, lastMessage: '', lastMessageAt: nowIso(), createdAt: nowIso() });
+  }
+  addChatMessage(thread, 'customer', name, message);
+  res.status(201).json({ ok: true, thread: threadView(thread), guestKey: thread.guestKey,
+    messages: threadMessages(thread.id) });
+});
+app.get('/api/chat/threads/:id/messages', authOptional, (req, res) => {
+  const thread = find('chatThreads', (t) => t.id === req.params.id);
+  if (!customerThreadAccess(req, thread)) return res.status(403).json({ error: 'Chat access denied' });
+  if (!req.query.peek) { thread.unreadForCustomer = 0; update('chatThreads', thread); }
+  res.json({ thread: threadView(thread), messages: threadMessages(thread.id) });
+});
+app.post('/api/chat/threads/:id/messages', authOptional, (req, res) => {
+  const thread = find('chatThreads', (t) => t.id === req.params.id);
+  if (!customerThreadAccess(req, thread)) return res.status(403).json({ error: 'Chat access denied' });
+  const text = String(req.body?.text || '').trim();
+  if (text.length < 1 || text.length > 2000) return res.status(400).json({ error: 'Message must be 1-2000 characters' });
+  if (thread.status === 'closed') thread.status = 'open'; // customer reply reopens
+  const message = addChatMessage(thread, 'customer', thread.name, text);
+  res.status(201).json({ ok: true, message, thread: threadView(thread) });
+});
+app.get('/api/admin/chat/threads', requireRoles('admin', 'manager', 'support'), (req, res) => {
+  const threads = [...state.chatThreads]
+    .sort((a, b) => (b.lastMessageAt || '').localeCompare(a.lastMessageAt || '')).map(threadView);
+  res.json({ threads, unread: threads.reduce((a, t) => a + (t.unreadForSupport || 0), 0) });
+});
+app.get('/api/admin/chat/threads/:id/messages', requireRoles('admin', 'manager', 'support'), (req, res) => {
+  const thread = find('chatThreads', (t) => t.id === req.params.id);
+  if (!thread) return res.status(404).json({ error: 'Thread not found' });
+  thread.unreadForSupport = 0; update('chatThreads', thread);
+  res.json({ thread: threadView(thread), messages: threadMessages(thread.id) });
+});
+app.post('/api/admin/chat/threads/:id/messages', requireRoles('admin', 'manager', 'support'), (req, res) => {
+  const thread = find('chatThreads', (t) => t.id === req.params.id);
+  if (!thread) return res.status(404).json({ error: 'Thread not found' });
+  const text = String(req.body?.text || '').trim();
+  if (text.length < 1 || text.length > 2000) return res.status(400).json({ error: 'Message must be 1-2000 characters' });
+  const message = addChatMessage(thread, 'support', req.user?.name || 'WanderLantern Support', text);
+  res.status(201).json({ ok: true, message, thread: threadView(thread) });
+});
+app.patch('/api/admin/chat/threads/:id', requireRoles('admin', 'manager', 'support'), (req, res) => {
+  const thread = find('chatThreads', (t) => t.id === req.params.id);
+  if (!thread) return res.status(404).json({ error: 'Thread not found' });
+  if (!['open', 'closed'].includes(req.body?.status)) return res.status(400).json({ error: 'status must be open or closed' });
+  thread.status = req.body.status; update('chatThreads', thread);
+  res.json({ ok: true, thread: threadView(thread) });
 });
 
 
