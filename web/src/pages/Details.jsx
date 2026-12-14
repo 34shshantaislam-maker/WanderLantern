@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useParams, useNavigate } from 'react-router-dom';
 import { PACKAGES, spotById, pkgById } from '../../../shared/data.js';
-import { Icon, ScenicArt, TourCard, PageHero, Stars, useWishlist } from '../components.jsx';
+import { Icon, ScenicArt, SpotImage, TourCard, PageHero, Stars, useWishlist } from '../components.jsx';
 import { useLang } from '../i18n.jsx';
 import { SITE, fmtBDT } from '../config.js';
 
@@ -54,7 +54,7 @@ export function SpotPage() {
   return <main>
     <PageHero badge={`${spot.region} · ★ ${spot.rating}`} title={lang === 'bn' ? spot.nameBn : spot.name} sub={lang === 'bn' ? spot.descBn : spot.desc} />
     <section className="block" style={{ paddingTop: 36 }}><div className="wrap">
-      <div className="gallery"><ScenicArt type={spot.type} seed={spot.seed} title={spot.name} /></div>
+      <div className="gallery"><SpotImage spot={spot} /></div>
       <div className="grid c2" style={{ marginTop: 26 }}>
         <div className="panel"><h3>{lang === 'bn' ? 'আকর্ষণ' : 'Highlights'}</h3>
           <ul className="checklist">{spot.highlights.map(h => <li key={h}><Icon n="spark" />{h}</li>)}</ul></div>
@@ -83,9 +83,9 @@ export function TourPage() {
     <section className="block" style={{ paddingTop: 36 }}><div className="wrap">
       <div className="detail-grid">
         <div>
-          <div className="gallery"><ScenicArt type={artTypes[thumb]} seed={spot.seed + thumb * 7} title={pkg.name} /></div>
+          <div className="gallery"><SpotImage spot={spot} title={pkg.name} variant={thumb} /></div>
           <div className="thumbs">{artTypes.map((ty, i) =>
-            <button key={i} className={thumb === i ? 'on' : ''} onClick={() => setThumb(i)} aria-label={`View ${i + 1}`}><ScenicArt type={ty} seed={spot.seed + i * 7} /></button>)}</div>
+            <button key={i} className={thumb === i ? 'on' : ''} onClick={() => setThumb(i)} aria-label={`View ${i + 1}`}><SpotImage spot={spot} variant={i} /></button>)}</div>
           <div className="panel" style={{ marginTop: 24 }}>
             <div className="meta" style={{ fontSize: '1rem' }}>
               <span><Icon n="pin" />{lang === 'bn' ? spot.nameBn : spot.name}, {spot.region}</span>
@@ -187,7 +187,7 @@ export function BookingPage() {
               {busy ? '…' : t('submitBooking')}</button>
           </form>
           <aside className="sticky"><div className="panel">
-            <div className="gallery" style={{ height: 200 }}><ScenicArt type={spot.type} seed={spot.seed} title={pkg.name} /></div>
+            <div className="gallery" style={{ height: 200 }}><SpotImage spot={spot} title={pkg.name} /></div>
             <h3 style={{ marginTop: 18 }}>{lang === 'bn' ? pkg.nameBn : pkg.name}</h3>
             <div className="kv"><span>{fmtBDT(unit)} × {people} {t('people')}</span><b>{fmtBDT(total)}</b></div>
             <div className="kv"><span>{t('advance')}</span><b>{fmtBDT(advance)}</b></div>

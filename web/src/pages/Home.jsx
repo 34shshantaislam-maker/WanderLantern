@@ -30,6 +30,12 @@ function HeroArt() {
   );
 }
 
+function HeroImage() {
+  const [err, setErr] = useState(false);
+  if (err) return null;
+  return <><img className="hero-img" src="/images/hero.webp" alt="Bangladesh hills, sea and tea gardens illustration" onError={() => setErr(true)} /><div className="hero-shade" aria-hidden="true" /></>;
+}
+
 export default function Home() {
   const { lang, t } = useLang();
   const nav = useNavigate();
@@ -47,7 +53,7 @@ export default function Home() {
   const search = (e) => { e.preventDefault(); const q = new URLSearchParams(); if (dest) q.set('spot', dest); if (date) q.set('date', date); if (people) q.set('people', people); nav(`/tours?${q}`); };
   return (
     <main>
-      <section className="hero"><HeroArt />
+      <section className="hero"><HeroArt /><HeroImage />
         <div className="wrap hero-inner reveal">
           <span className="badge">WanderLantern · Bangladesh</span>
           <h1>{t('heroTitle')}</h1><p>{t('heroSub')}</p>

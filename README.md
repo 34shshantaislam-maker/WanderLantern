@@ -29,3 +29,10 @@ Public website complete: homepage, tours with all filters, 25 spot pages, 75 tou
 booking request form with 20% advance summary, offers, corporate, blog (6 posts),
 about/contact/FAQ/terms/privacy/refund, English + Bangla switcher, wishlist.
 Payment gateway, accounts, admin, live chat and mobile app are Wave 2+.
+
+## Artwork
+AI illustrated artwork: wide hero (`web/public/images/hero.webp`) + one image per
+spot (`web/public/images/spots/<spot-id>.webp`, 25 images). If an image file is
+missing, the site falls back to built-in SVG scenic art automatically.
+Note: image files are kept with the deploy bundle; add them when deploying
+(Vercel drag-and-drop / git LFS / normal git push from a local clone).

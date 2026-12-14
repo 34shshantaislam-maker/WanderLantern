@@ -127,6 +127,16 @@ export function ScenicArt({ type = 'hill', seed = 1, title = '' }) {
   );
 }
 
+/* AI illustrated spot image with SVG fallback if the image file is missing. */
+export function SpotImage({ spot, title = '', variant = 0 }) {
+  const [err, setErr] = useState(false);
+  const views = [{}, { transform: 'scale(1.7)', objectPosition: '18% 60%' }, { transform: 'scale(1.7)', objectPosition: '82% 40%' }, { transform: 'scale(1.9)', objectPosition: '50% 85%' }];
+  return (<>
+    <ScenicArt type={spot.type} seed={spot.seed} title={title || spot.name} />
+    {!err && <img className="spot-img" style={views[variant] || {}} src={`/images/spots/${spot.id}.webp`} alt={title || spot.name} loading="lazy" onError={() => setErr(true)} />}
+  </>);
+}
+
 export const Stars = ({ r }) => <span className="stars" aria-label={`${r} stars`}>{'★'.repeat(Math.round(r))}<span style={{ color: '#d7e5dd' }}>{'★'.repeat(5 - Math.round(r))}</span></span>;
 
 export function useWishlist() {
@@ -140,7 +150,7 @@ export function TourCard({ pkg, spot, wish, onWish }) {
   const name = lang === 'bn' ? pkg.nameBn : pkg.name;
   return (
     <article className="card">
-      <div className="art"><ScenicArt type={spot.type} seed={spot.seed} title={name} />
+      <div className="art"><SpotImage spot={spot} title={name} />
         <button className={`wish-btn ${wish ? 'on' : ''}`} aria-label={t('save')} onClick={() => onWish(pkg.id)}><Icon n="heart" /></button>
       </div>
       <div className="body">
@@ -165,7 +175,7 @@ export function SpotCard({ spot }) {
   const { lang, t } = useLang();
   return (
     <Link to={`/spot/${spot.id}`} className="spot-card">
-      <ScenicArt type={spot.type} seed={spot.seed} title={spot.name} />
+      <SpotImage spot={spot} />
       <div className="cap"><h3>{lang === 'bn' ? spot.nameBn : spot.name}</h3>
         <p>{spot.region} · {t(spot.type)} · ★ {spot.rating}</p></div>
     </Link>
