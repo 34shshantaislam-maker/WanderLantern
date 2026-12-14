@@ -82,3 +82,6 @@ export const CorporateRequest = mongoose.models.CorporateRequest || mongoose.mod
 export const ActivityLog = mongoose.models.ActivityLog || mongoose.model('ActivityLog', schema({
   action: String, actor: String, role: String, detail: String, ip: String,
 }));
+export const PushToken = mongoose.models.PushToken || mongoose.model('PushToken', schema({
+  userId: String, token: { type: String, unique: true }, platform: String,
+}));

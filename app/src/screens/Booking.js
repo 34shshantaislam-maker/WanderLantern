@@ -6,6 +6,7 @@ import { api } from '../api';
 import { cache } from '../storage';
 import { Btn, Chip, Field, Notice, styles } from '../components';
 import { Missing } from './Browse';
+import { scheduleBookingReminder } from '../notifications';
 
 const METHODS = [
   { id: 'bkash', label: 'bKash' }, { id: 'nagad', label: 'Nagad' }, { id: 'rocket', label: 'Rocket' },
@@ -52,6 +53,7 @@ export function BookScreen(ctx) {
       const data = await api('/api/bookings', { method: 'POST', body });
       const saved = await cache.get('bookings', []);
       await cache.set('bookings', [data.booking, ...saved.filter((b) => b.id !== data.booking.id)]);
+      scheduleBookingReminder(data.booking, lang);
       go('pay', { booking: data.booking });
     } catch (e) {
       setError(e.message + (e.data?.waitlistAvailable ? `\n${t(lang, 'joinWaitlist')} ↓` : ''));

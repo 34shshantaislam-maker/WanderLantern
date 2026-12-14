@@ -72,6 +72,11 @@ export default function App() {
         </View>
       </View>
 
+      {catalog && !catalog.online ? (
+        <View style={{ backgroundColor: C.amber, paddingHorizontal: 16, paddingVertical: 7 }}>
+          <Text style={{ color: '#4a2f00', fontWeight: '800', fontSize: 13 }}>● {t(lang, 'offline')}</Text>
+        </View>
+      ) : null}
       <View style={{ flex: 1, backgroundColor: C.bg }}>
         {!catalog ? <Loading lang={lang} /> : renderScreen(ctx, tab, route)}
       </View>

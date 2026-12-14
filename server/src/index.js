@@ -25,7 +25,7 @@ app.use(honeypot);
 if (process.env.MONGODB_URI) {
   mongoose.connect(process.env.MONGODB_URI)
     .then(async () => {
-      setDbReady({ users: models.User, bookings: models.Booking, messages: models.Message, payments: models.Payment, waitlist: models.Waitlist, reviews: models.Review, emails: models.Email, corporateRequests: models.CorporateRequest, tourEdits: models.TourEdit, spotEdits: models.SpotEdit, coupons: models.Coupon, chatThreads: models.ChatThread, chatMessages: models.ChatMessage, blogPosts: models.BlogPost, activityLog: models.ActivityLog });
+      setDbReady({ users: models.User, bookings: models.Booking, messages: models.Message, payments: models.Payment, waitlist: models.Waitlist, reviews: models.Review, emails: models.Email, corporateRequests: models.CorporateRequest, tourEdits: models.TourEdit, spotEdits: models.SpotEdit, coupons: models.Coupon, chatThreads: models.ChatThread, chatMessages: models.ChatMessage, blogPosts: models.BlogPost, activityLog: models.ActivityLog, pushTokens: models.PushToken });
       await loadFromMongo();
       seedCoupons(); seedBlog();
       console.log('MongoDB connected');
@@ -819,6 +819,45 @@ app.delete('/api/admin/coupons/:id', requireRoles('admin', 'manager'), (req, res
   res.json({ ok: true });
 });
 
+
+
+// ---------- Mobile push tokens (Expo) ----------
+// The app registers its Expo push token here after the user grants
+// permission. Sending remote pushes needs an EAS project + Expo push
+// service; tokens are stored so booking/reminder pushes can target devices.
+app.post('/api/push-tokens', limiters.chat(), authOptional, (req, res) => {
+  const token = String(req.body?.token || '').trim();
+  const platform = String(req.body?.platform || '').trim();
+  if (!/^ExponentPushToken\[[^\]]+\]$/.test(token) && !/^ExpoPushToken\[[^\]]+\]$/.test(token)) {
+    return res.status(400).json({ error: 'Valid Expo push token is required' });
+  }
+  if (!['ios', 'android', 'web'].includes(platform)) {
+    return res.status(400).json({ error: 'platform must be ios, android or web' });
+  }
+  let entry = find('pushTokens', (x) => x.token === token);
+  if (entry) {
+    entry.userId = req.user?.id || entry.userId || '';
+    entry.platform = platform;
+    update('pushTokens', entry);
+    return res.json({ ok: true, pushToken: entry, updated: true });
+  }
+  entry = insert('pushTokens', { id: genId('PUSH'), userId: req.user?.id || '', token, platform, createdAt: nowIso() });
+  res.status(201).json({ ok: true, pushToken: entry });
+});
+app.delete('/api/push-tokens', authOptional, (req, res) => {
+  const token = String(req.body?.token || '').trim();
+  const entry = find('pushTokens', (x) => x.token === token);
+  if (!entry) return res.json({ ok: true, removed: false });
+  if (entry.userId && req.user && entry.userId !== req.user.id) {
+    return res.status(403).json({ error: 'This push token belongs to another account' });
+  }
+  remove('pushTokens', entry.id);
+  res.json({ ok: true, removed: true });
+});
+app.get('/api/my/push-tokens', authRequired, (req, res) => {
+  res.json(filter('pushTokens', (x) => x.userId === req.user.id)
+    .map(({ id, platform, createdAt }) => ({ id, platform, createdAt })));
+});
 
 // ---------- Live chat: customer widget + support inbox (polling) ----------
 const threadView = (t) => { const { guestKey, ...rest } = t; return rest; };

@@ -7,7 +7,7 @@ import { PACKAGES } from '../../shared/data.js';
 export const state = {
   users: [], bookings: [], payments: [], waitlist: [], reviews: [],
   corporateRequests: [], emails: [], messages: [],
-  tourEdits: [], spotEdits: [], coupons: [], chatThreads: [], chatMessages: [], blogPosts: [], activityLog: [],
+  tourEdits: [], spotEdits: [], coupons: [], chatThreads: [], chatMessages: [], blogPosts: [], activityLog: [], pushTokens: [],
 };
 const models = {}; let dbReady = false;
 export function setDbReady(map) { Object.assign(models, map); dbReady = true; }

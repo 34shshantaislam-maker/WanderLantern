@@ -345,6 +345,19 @@ try {
     && backup.counts.bookings >= 2 && backup.counts.blogPosts === 11
     && !backupText.includes('passwordHash') && !backupText.includes('guestKey'));
 
+
+  // ---------- Mobile push tokens ----------
+  const [sPushBad] = await call('POST', '/api/push-tokens', { token: 'bad', platform: 'android' }, H);
+  check('push token validates format', sPushBad === 400);
+  const [sPush, push] = await call('POST', '/api/push-tokens',
+    { token: 'ExponentPushToken[test-device]', platform: 'android' }, H);
+  check('push token registers', (sPush === 201 || sPush === 200) && push.pushToken.platform === 'android');
+  const [, myPush] = await call('GET', '/api/my/push-tokens', undefined, H);
+  check('my push tokens listed without token value',
+    Array.isArray(myPush) && myPush.length >= 1 && !JSON.stringify(myPush).includes('test-device'));
+  const [, pushDel] = await call('DELETE', '/api/push-tokens', { token: 'ExponentPushToken[test-device]' }, H);
+  check('push token removed', pushDel.removed === true);
+
   // Logout revokes token
   await call('POST', '/api/auth/logout', {}, H);
   check('logout revokes token', (await call('GET', '/api/auth/me', undefined, H))[0] === 401);
