@@ -5,6 +5,7 @@ import { SPOTS, PACKAGES, BLOG, REVIEWS, OFFERS, spotById, pkgById } from '../..
 import * as models from './models.js';
 import { state, insert, update, find, filter, genId, nowIso, setDbReady, isDbReady, loadFromMongo, seatsLeft, adjustSeats, availability } from './store.js';
 import { COUPONS, couponCheck, priceBooking, refundFor } from './pricing.js';
+import { queueEmail, queueReminders, emailsForBooking, smtpConfigured } from './mailer.js';
 import { hashPassword, verifyPassword, signToken, revokeToken, publicUser, roleForEmail, authRequired, authOptional, adminRequired, isEmail, isPhone } from './auth.js';
 
 const app = express();
@@ -14,7 +15,7 @@ app.use(express.json({ limit: '200kb' }));
 if (process.env.MONGODB_URI) {
   mongoose.connect(process.env.MONGODB_URI)
     .then(async () => {
-      setDbReady({ users: models.User, bookings: models.Booking, messages: models.Message, payments: models.Payment, waitlist: models.Waitlist, reviews: models.Review });
+      setDbReady({ users: models.User, bookings: models.Booking, messages: models.Message, payments: models.Payment, waitlist: models.Waitlist, reviews: models.Review, emails: models.Email });
       await loadFromMongo();
       console.log('MongoDB connected');
     })
@@ -131,7 +132,7 @@ app.post('/api/auth/oauth/:provider', async (req, res) => {
   } catch (e) { res.status(502).json({ error: `Provider verification unavailable: ${e.message}` }); }
 });
 
-app.post('/api/bookings', authOptional, (req, res) => {
+app.post('/api/bookings', authOptional, async (req, res) => {
   const { tourId, date, couponCode } = req.body || {};
   const people = Number(req.body?.people);
   const name = (req.body?.name || req.user?.name || '').trim();
@@ -152,10 +153,11 @@ app.post('/api/bookings', authOptional, (req, res) => {
   const booking = insert('bookings', {
     id: genId('WL'), userId: req.user?.id || '', tourId, tourName: pkg.name, date, people,
     name, phone, email, ...price, couponCode: coupon.code || '',
-    status: 'requested', paymentStatus: 'unpaid', createdAt: nowIso(),
+    status: 'requested', paymentStatus: 'unpaid', lang: req.body?.lang === 'bn' ? 'bn' : 'en', createdAt: nowIso(),
   });
   const seatsLeftAfter = adjustSeats(tourId, date, -people);
-  res.status(201).json({ ok: true, booking, seatsLeft: seatsLeftAfter,
+  const emailResult = await queueEmail({ to: booking.email, lang: booking.lang, template: 'booking_confirmation', data: booking, bookingId: booking.id });
+  res.status(201).json({ ok: true, booking, seatsLeft: seatsLeftAfter, email: emailResult,
     note: 'Booking created. Pay the 20% advance to confirm; 80% is cash on tour day.' });
 });
 
@@ -216,7 +218,7 @@ app.get('/api/admin/payments', adminRequired, (req, res) => {
   const list = req.query.status ? filter('payments', (p) => p.status === req.query.status) : state.payments;
   res.json(list);
 });
-app.patch('/api/admin/payments/:id', adminRequired, (req, res) => {
+app.patch('/api/admin/payments/:id', adminRequired, async (req, res) => {
   const payment = find('payments', (p) => p.id === req.params.id);
   if (!payment) return res.status(404).json({ error: 'Payment not found' });
   const { status, note } = req.body || {};
@@ -231,6 +233,7 @@ app.patch('/api/admin/payments/:id', adminRequired, (req, res) => {
     booking.paymentStatus = status;
     if (status === 'verified' && booking.status === 'requested') booking.status = 'confirmed';
     update('bookings', booking);
+    if (status === 'verified') await queueEmail({ to: booking.email, lang: booking.lang, template: 'payment_verified', data: booking, bookingId: booking.id });
   }
   res.json({ ok: true, payment, booking });
 });
@@ -238,7 +241,7 @@ app.patch('/api/admin/payments/:id', adminRequired, (req, res) => {
 
 // ---------- My bookings, cancellation policy, waitlist ----------
 const bookingView = (b) => ({ ...b, refundPreview: b.status === 'cancelled' ? null : refundFor(b),
-  payments: filter('payments', (p) => p.bookingId === b.id) });
+  payments: filter('payments', (p) => p.bookingId === b.id), emails: emailsForBooking(b.id) });
 app.get('/api/my/bookings', authRequired, (req, res) => {
   res.json(filter('bookings', (b) => b.userId === req.user.id)
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map(bookingView));
@@ -267,7 +270,7 @@ function promoteWaitlist(tourId, date) {
   }
   return promoted;
 }
-app.post('/api/bookings/:id/cancel', authOptional, (req, res) => {
+app.post('/api/bookings/:id/cancel', authOptional, async (req, res) => {
   const booking = find('bookings', (b) => b.id === req.params.id);
   if (!booking) return res.status(404).json({ error: 'Booking not found' });
   if (!bookingAccess(req, booking)) return res.status(403).json({ error: 'Access denied' });
@@ -281,6 +284,8 @@ app.post('/api/bookings/:id/cancel', authOptional, (req, res) => {
   update('bookings', booking);
   const seatsLeftAfter = adjustSeats(booking.tourId, booking.date, booking.people);
   const promoted = promoteWaitlist(booking.tourId, booking.date);
+  await queueEmail({ to: booking.email, lang: booking.lang, template: 'booking_cancelled', data: booking, bookingId: booking.id });
+  for (const w of promoted) await queueEmail({ to: w.email, lang: w.lang, template: 'waitlist_seat_available', data: w });
   res.json({ ok: true, booking: bookingView(booking), daysUntilTour, refundAmount,
     refundStatus: booking.refundStatus, seatsLeft: seatsLeftAfter,
     waitlistPromoted: promoted.length,
@@ -288,7 +293,7 @@ app.post('/api/bookings/:id/cancel', authOptional, (req, res) => {
       ? `Cancelled ${daysUntilTour} days before tour: 50% of advance (${refundAmount} BDT) refund applies.`
       : 'Cancelled inside 5 days of tour: no refund and no date change, per policy.' });
 });
-app.post('/api/waitlist', authOptional, (req, res) => {
+app.post('/api/waitlist', authOptional, async (req, res) => {
   const { tourId, date } = req.body || {};
   const people = Number(req.body?.people);
   const name = (req.body?.name || req.user?.name || '').trim();
@@ -302,8 +307,9 @@ app.post('/api/waitlist', authOptional, (req, res) => {
   const left = seatsLeft(tourId, date) ?? 0;
   if (people <= left) return res.status(400).json({ error: `Seats are available (${left} left) — please book directly instead of joining the waitlist.`, seatsLeft: left });
   const entry = insert('waitlist', { id: genId('WAIT'), userId: req.user?.id || '', tourId, tourName: pkg.name,
-    date, people, name, phone, email, status: 'waiting', createdAt: nowIso() });
-  res.status(201).json({ ok: true, waitlist: entry, position: filter('waitlist', (w) => w.tourId === tourId && w.date === date && w.status === 'waiting').length });
+    date, people, name, phone, email, status: 'waiting', lang: req.body?.lang === 'bn' ? 'bn' : 'en', createdAt: nowIso() });
+  const emailResult = await queueEmail({ to: entry.email, lang: entry.lang, template: 'waitlist_joined', data: entry });
+  res.status(201).json({ ok: true, waitlist: entry, email: emailResult, position: filter('waitlist', (w) => w.tourId === tourId && w.date === date && w.status === 'waiting').length });
 });
 app.get('/api/my/waitlist', authRequired, (req, res) => {
   res.json(filter('waitlist', (w) => w.userId === req.user.id).sort((a, b) => b.createdAt.localeCompare(a.createdAt)));
@@ -384,6 +390,16 @@ app.post('/api/tours/:id/reviews', authRequired, (req, res) => {
   res.status(201).json({ ok: true, review });
 });
 
+
+// ---------- Email queue + reminders ----------
+app.get('/api/admin/emails', adminRequired, (req, res) => {
+  res.json({ smtpConfigured: smtpConfigured(), emails: state.emails.slice(-200) });
+});
+app.post('/api/admin/reminders/run', adminRequired, async (req, res) => {
+  const daysAhead = Number(req.body?.daysAhead ?? 3);
+  res.json({ ok: true, ...(await queueReminders(Number.isFinite(daysAhead) ? daysAhead : 3)) });
+});
+
 app.post('/api/messages', (req, res) => {
   const { kind, name, phone, email, subject, message, meta } = req.body || {};
   if (!name || !message) return res.status(400).json({ error: 'name and message are required' });
@@ -392,5 +408,8 @@ app.post('/api/messages', (req, res) => {
 });
 app.use((req, res) => res.status(404).json({ error: 'Not found' }));
 const port = process.env.PORT || 4000;
-if (process.env.NODE_ENV !== 'test') app.listen(port, () => console.log(`WanderLantern API on http://localhost:${port}`));
+if (process.env.NODE_ENV !== 'test') {
+  setInterval(() => queueReminders(3).catch(() => {}), 6 * 3600 * 1000).unref();
+  app.listen(port, () => console.log(`WanderLantern API on http://localhost:${port}`));
+}
 export default app;

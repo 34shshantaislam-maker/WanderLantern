@@ -24,7 +24,7 @@ export const Booking = mongoose.models.Booking || mongoose.model('Booking', sche
   total: Number, advance: Number, cashOnDay: Number,
   status: { type: String, default: 'requested' }, // requested -> confirmed -> completed / cancelled
   paymentStatus: { type: String, default: 'unpaid' }, // unpaid -> pending_verification -> verified / failed
-  refundAmount: Number, refundStatus: String, cancelledAt: String, remindedAt: String,
+  refundAmount: Number, refundStatus: String, cancelledAt: String, remindedAt: String, lang: String,
 }));
 export const Message = mongoose.models.Message || mongoose.model('Message', schema({
   kind: String, name: String, phone: String, email: String, subject: String, message: String, meta: Object,
@@ -44,4 +44,9 @@ export const Waitlist = mongoose.models.Waitlist || mongoose.model('Waitlist', s
 export const Review = mongoose.models.Review || mongoose.model('Review', schema({
   userId: String, tourId: String, bookingId: String, name: String,
   rating: Number, text: String, verified: { type: Boolean, default: true },
+}));
+export const Email = mongoose.models.Email || mongoose.model('Email', schema({
+  to: String, lang: String, template: String, bookingId: String,
+  subject: String, body: String, status: { type: String, default: 'queued' },
+  reason: String, sentAt: String,
 }));

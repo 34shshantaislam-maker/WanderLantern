@@ -16,7 +16,7 @@ export function WaitlistForm({ tourId, date, people, onJoined }) {
   const submit = async (e) => {
     e.preventDefault(); setError(''); setBusy(true);
     try {
-      const d = await api('/api/waitlist', { method: 'POST', body: { tourId, date, people, ...f } });
+      const d = await api('/api/waitlist', { method: 'POST', body: { tourId, date, people, lang: document.documentElement.lang, ...f } });
       setDone(d.waitlist); onJoined?.(d.waitlist);
     } catch (err) { setError(err.message); } finally { setBusy(false); }
   };
@@ -78,6 +78,8 @@ function BookingCard({ booking, onChange }) {
       {booking.email && <div className="kv"><span>{t('email')}</span><b>{booking.email}</b></div>}
       {booking.couponDiscount > 0 && <div className="kv"><span>{t('discount')} ({booking.couponCode})</span><b>-{fmtBDT(booking.couponDiscount)}</b></div>}
       <div className="kv"><span>{t('subtotal')}</span><b>{fmtBDT(booking.subtotal || booking.total)}</b></div>
+      {(booking.emails || []).map((e) => <div className="kv" key={e.id}>
+        <span>{t('emailStatus')}: {e.template}</span><b>{e.status}</b></div>)}
       {(booking.payments || []).map((p) => <div className="kv" key={p.id}>
         <span>{t('paymentStatus')}: {p.method} {p.transactionId}</span><b>{p.status} · {fmtBDT(p.amount)}</b></div>)}
       {booking.status !== 'cancelled' && booking.paymentStatus !== 'verified' &&

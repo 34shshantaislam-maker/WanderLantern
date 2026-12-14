@@ -138,7 +138,7 @@ export function BookingPage() {
   const [departures, setDepartures] = useState(pkg?.departures || []);
   const [live, setLive] = useState(false);
   const [coupon, setCoupon] = useState(''); const [applied, setApplied] = useState(null);
-  const [done, setDone] = useState(null); const [error, setError] = useState(''); const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState(null); const [emailStatus, setEmailStatus] = useState(null); const [error, setError] = useState(''); const [busy, setBusy] = useState(false);
   useEffect(() => { if (user) setForm((f) => ({ name: f.name || user.name, phone: f.phone || user.phone || '', email: f.email || user.email })); }, [user]);
   useEffect(() => {
     if (!pkg) return;
@@ -164,7 +164,8 @@ export function BookingPage() {
   const submit = async (e) => {
     e.preventDefault(); setError(''); setBusy(true);
     try {
-      const d = await api('/api/bookings', { method: 'POST', body: { tourId: pkg.id, date, people, couponCode: applied?.code || '', ...form } });
+      const d = await api('/api/bookings', { method: 'POST', body: { tourId: pkg.id, date, people, couponCode: applied?.code || '', lang, ...form } });
+      setEmailStatus(d.email);
       setDone(d.booking);
       setDepartures((ds) => ds.map((x) => x.date === date ? { ...x, seatsLeft: d.seatsLeft } : x));
     } catch (err) {
@@ -186,6 +187,7 @@ export function BookingPage() {
           <div className="kv"><span>{t('total')}</span><b>{fmtBDT(done.total)}</b></div>
           <div className="kv"><span>{t('advance')}</span><b>{fmtBDT(done.advance)}</b></div>
           <div className="kv"><span>{t('cashOnDay')}</span><b>{fmtBDT(done.cashOnDay)}</b></div>
+          {emailStatus && <div className="kv"><span>{t('emailStatus')}</span><b>{emailStatus.status === 'sent' ? `${t('emailSent')} ${emailStatus.to}` : t('emailQueued')}</b></div>}
           <PaymentPanel booking={done} onUpdate={setDone} />
           <p style={{ marginTop: 16, display: 'flex', gap: 12, flexWrap: 'wrap' }}>
             <Link className="btn" to="/tours">{t('viewAll')} {t('tours')}</Link>
