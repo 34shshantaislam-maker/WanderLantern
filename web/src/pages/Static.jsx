@@ -4,6 +4,7 @@ import { BLOG, OFFERS, REVIEWS } from '../../../shared/data.js';
 import { Icon, PageHero, Stars } from '../components.jsx';
 import { useLang } from '../i18n.jsx';
 import { SITE } from '../config.js';
+import { api, useAuth } from '../auth.jsx';
 
 async function sendMessage(payload) {
   try {
@@ -81,10 +82,51 @@ export function Contact() {
     <section className="block"><div className="wrap"><ContactCards /><ContactForm /></div></section></main>;
 }
 export function Corporate() {
-  const { lang, t } = useLang();
+  const { lang, t } = useLang(); const { user } = useAuth();
+  const [f, setF] = useState({ company: '', name: user?.name || '', phone: user?.phone || '', email: user?.email || '', people: 20, destination: '', date: '', days: 2, budget: '', message: '' });
+  const [done, setDone] = useState(null); const [error, setError] = useState(''); const [busy, setBusy] = useState(false);
+  const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  const submit = async (e) => {
+    e.preventDefault(); setError(''); setBusy(true);
+    try {
+      const d = await api('/api/corporate-requests', { method: 'POST', body: { ...f, people: +f.people, days: +f.days, lang } });
+      setDone(d);
+    } catch (err) {
+      setError(err.message === 'Failed to fetch'
+        ? (lang === 'bn' ? 'সার্ভারে সংযোগ হচ্ছে না — অনুরোধ জমা হয়নি।' : 'Could not reach the server — request was NOT submitted.')
+        : err.message);
+    } finally { setBusy(false); }
+  };
   return <main><PageHero badge={t('corporateT')} title={lang === 'bn' ? 'কর্পোরেট কাস্টম ট্যুর' : 'Corporate Custom Tours'}
     sub={lang === 'bn' ? 'অফিস ট্যুর, টিম আউটিং ও রিট্রিট — আপনার টিমের জন্য কাস্টম প্ল্যান ও কোটেশন।' : 'Office tours, team outings and retreats — custom plan and quotation for your team.'} />
-    <section className="block"><div className="wrap"><ContactCards /><ContactForm kind="corporate" corporate /></div></section></main>;
+    <section className="block"><div className="wrap"><ContactCards />
+      {done
+        ? <div className="success reveal" style={{ maxWidth: 760, margin: '0 auto' }}>
+            <h2 style={{ marginTop: 0 }}>{t('corporateSuccess')}</h2><p>{t('corporateSuccessSub')}</p>
+            <div className="kv"><span>{t('requestId')}</span><b>{done.request.id}</b></div>
+            <div className="kv"><span>{t('company')}</span><b>{done.request.company}</b></div>
+            <div className="kv"><span>{t('people')}</span><b>{done.request.people}</b></div>
+            {done.email && <div className="kv"><span>{t('emailStatus')}</span><b>{done.email.status}</b></div>}
+          </div>
+        : <form className="panel" onSubmit={submit}>
+            <div className="form-grid">
+              <div className="field"><label>{t('company')}</label><input required value={f.company} onChange={set('company')} /></div>
+              <div className="field"><label>{t('name')}</label><input required value={f.name} onChange={set('name')} /></div>
+              <div className="field"><label>{t('phone')}</label><input required pattern="[0-9+ -]{10,15}" value={f.phone} onChange={set('phone')} placeholder="01XXXXXXXXX" /></div>
+              <div className="field"><label>{t('email')}</label><input required type="email" value={f.email} onChange={set('email')} placeholder="you@company.com" /></div>
+              <div className="field"><label>{t('groupSize')}</label><input required type="number" min="2" max="1000" value={f.people} onChange={set('people')} /></div>
+              <div className="field"><label>{t('destination')}</label><input value={f.destination} onChange={set('destination')} placeholder={t('destinationHint')} /></div>
+              <div className="field"><label>{t('preferredDate')}</label><input type="date" value={f.date} onChange={set('date')} /></div>
+              <div className="field"><label>{t('tripDays')}</label><input type="number" min="1" max="7" value={f.days} onChange={set('days')} /></div>
+              <div className="field full"><label>{t('budgetPerPerson')}</label><input value={f.budget} onChange={set('budget')} placeholder="e.g. ৳8,000" /></div>
+              <div className="field full"><label>{t('message')}</label>
+                <textarea required rows="5" minLength="10" value={f.message} onChange={set('message')}
+                  placeholder={lang === 'bn' ? 'কর্পোরেট ট্যুরের বিস্তারিত লিখুন…' : 'Tell us about your corporate tour…'} /></div>
+            </div>
+            {error && <div className="notice" style={{ marginTop: 16 }}>{error}</div>}
+            <button className="btn" type="submit" disabled={busy} style={{ marginTop: 18 }}>{busy ? '…' : t('send')}</button>
+          </form>}
+    </div></section></main>;
 }
 export function Offers() {
   const { lang, t } = useLang();

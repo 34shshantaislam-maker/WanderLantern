@@ -15,7 +15,7 @@ app.use(express.json({ limit: '200kb' }));
 if (process.env.MONGODB_URI) {
   mongoose.connect(process.env.MONGODB_URI)
     .then(async () => {
-      setDbReady({ users: models.User, bookings: models.Booking, messages: models.Message, payments: models.Payment, waitlist: models.Waitlist, reviews: models.Review, emails: models.Email });
+      setDbReady({ users: models.User, bookings: models.Booking, messages: models.Message, payments: models.Payment, waitlist: models.Waitlist, reviews: models.Review, emails: models.Email, corporateRequests: models.CorporateRequest });
       await loadFromMongo();
       console.log('MongoDB connected');
     })
@@ -399,6 +399,38 @@ app.post('/api/admin/reminders/run', adminRequired, async (req, res) => {
   const daysAhead = Number(req.body?.daysAhead ?? 3);
   res.json({ ok: true, ...(await queueReminders(Number.isFinite(daysAhead) ? daysAhead : 3)) });
 });
+
+
+// ---------- Corporate custom tour requests ----------
+app.post('/api/corporate-requests', authOptional, async (req, res) => {
+  const b = req.body || {};
+  const company = String(b.company || '').trim();
+  const name = String(b.name || req.user?.name || '').trim();
+  const phone = String(b.phone || req.user?.phone || '').trim();
+  const email = String(b.email || req.user?.email || '').trim().toLowerCase();
+  const people = Number(b.people);
+  const message = String(b.message || '').trim();
+  if (!company || !name) return res.status(400).json({ error: 'Company and contact name are required' });
+  if (!isPhone(phone)) return res.status(400).json({ error: 'Valid phone number is required' });
+  if (!isEmail(email)) return res.status(400).json({ error: 'Valid email is required for the quotation' });
+  if (!Number.isInteger(people) || people < 2 || people > 1000) return res.status(400).json({ error: 'Group size must be between 2 and 1000 people' });
+  if (message.length < 10) return res.status(400).json({ error: 'Please tell us a little about your corporate tour (at least 10 characters)' });
+  if (b.date && Number.isNaN(Date.parse(b.date))) return res.status(400).json({ error: 'Invalid preferred date' });
+  const request = insert('corporateRequests', {
+    id: genId('CORP'), userId: req.user?.id || '', company, name, phone, email, people,
+    destination: String(b.destination || '').trim(), date: b.date || '',
+    days: Number(b.days) || null, budget: String(b.budget || '').trim(),
+    message, status: 'received', lang: b.lang === 'bn' ? 'bn' : 'en', createdAt: nowIso(),
+  });
+  const emailResult = await queueEmail({ to: email, lang: request.lang, template: 'corporate_received', data: request });
+  const adminTo = (process.env.ADMIN_EMAILS || '').split(',')[0]?.trim();
+  if (adminTo && adminTo !== email) {
+    await queueEmail({ to: adminTo, lang: 'en', template: 'corporate_received', data: request });
+  }
+  res.status(201).json({ ok: true, request, email: emailResult,
+    note: 'Corporate request received. Our team will reply with a custom plan and quotation.' });
+});
+app.get('/api/admin/corporate-requests', adminRequired, (req, res) => res.json(state.corporateRequests));
 
 app.post('/api/messages', (req, res) => {
   const { kind, name, phone, email, subject, message, meta } = req.body || {};

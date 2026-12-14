@@ -50,3 +50,8 @@ export const Email = mongoose.models.Email || mongoose.model('Email', schema({
   subject: String, body: String, status: { type: String, default: 'queued' },
   reason: String, sentAt: String,
 }));
+export const CorporateRequest = mongoose.models.CorporateRequest || mongoose.model('CorporateRequest', schema({
+  userId: String, company: String, name: String, phone: String, email: String,
+  people: Number, destination: String, date: String, days: Number, budget: String,
+  message: String, status: { type: String, default: 'received' }, lang: String,
+}));
