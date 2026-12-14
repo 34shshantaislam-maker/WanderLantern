@@ -142,12 +142,12 @@ export function ScenicArt({ type = 'hill', seed = 1, title = '' }) {
 }
 
 /* AI illustrated spot image with SVG fallback if the image file is missing. */
-export function SpotImage({ spot, title = '', variant = 0 }) {
+export function SpotImage({ spot, title = '', variant = 0, eager = false }) {
   const [err, setErr] = useState(false);
   const views = [{}, { transform: 'scale(1.7)', objectPosition: '18% 60%' }, { transform: 'scale(1.7)', objectPosition: '82% 40%' }, { transform: 'scale(1.9)', objectPosition: '50% 85%' }];
   return (<>
     <ScenicArt type={spot.type} seed={spot.seed} title={title || spot.name} />
-    {!err && <img className="spot-img" style={views[variant] || {}} src={`/images/spots/${spot.id}.webp`} alt={`${title || spot.name} — ${spot.region}, Bangladesh`} loading="lazy" decoding="async" width="800" height="520" onError={() => setErr(true)} />}
+    {!err && <img className="spot-img" style={views[variant] || {}} src={`/images/spots/${spot.id}.webp`} alt={`${title || spot.name} — ${spot.region}, Bangladesh`} loading={eager ? 'eager' : 'lazy'} fetchPriority={eager ? 'high' : 'auto'} decoding="async" width="800" height="520" onError={() => setErr(true)} />}
   </>);
 }
 

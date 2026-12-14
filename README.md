@@ -94,6 +94,11 @@ Reviews are verified-booking only. Notifications are email only. Custom tours ar
   `cd server && ADMIN_TOKEN=... npm run backup` and optional auto-backup
   (`BACKUP_INTERVAL_HOURS`/`BACKUP_DIR`; free-host disks are ephemeral, so
   also enable MongoDB Atlas backups).
+- Performance: route-level code splitting (admin/auth/account/static/chat
+  load on demand), a separate long-cached vendor chunk, lazy/async images
+  with dimensions (hero + gallery eager with high fetch priority), fonts via
+  preconnect + `display=swap`, gzip compression and cache headers on the API
+  (public catalog cached 60s, account/admin `no-store`).
 - Analytics: bookings/revenue by month and spot, top tours, CSV export.
   Google Analytics is config-ready: set `VITE_GA_ID` in `web/.env` — no tracking
   script loads until then.

@@ -1,3 +1,5 @@
+import { gzipSync } from 'node:zlib';
+
 // API hardening without extra dependencies: security headers, locked CORS,
 // in-memory rate limits, input sanitization, honeypot + captcha verification.
 // All limits are env-tunable (RATE_LIMIT_<NAME>_MAX / _WINDOW_MS); a max of
@@ -135,3 +137,36 @@ export async function verifyCaptcha(req, res, next) {
 }
 
 export const normalizePhone = (p) => String(p || '').replace(/[\s-]/g, '').replace(/^\+88/, '');
+
+// Gzip compression for text/JSON/XML responses over 1 KB (manual, no dep).
+// Binary/attachment bodies already compressed by format are left alone.
+export function compression(req, res, next) {
+  const send = res.send.bind(res);
+  res.send = (body) => {
+    const accept = String(req.headers['accept-encoding'] || '');
+    const type = String(res.getHeader('content-type') || '');
+    const compressible = /json|text|xml|csv|javascript/.test(type);
+    if (compressible && accept.includes('gzip') && !res.getHeader('content-encoding')
+      && (typeof body === 'string' || Buffer.isBuffer(body)) && Buffer.byteLength(body) > 1024) {
+      const gz = gzipSync(body);
+      res.setHeader('content-encoding', 'gzip');
+      res.setHeader('vary', 'Accept-Encoding');
+      res.removeHeader('content-length');
+      return send(gz);
+    }
+    return send(body);
+  };
+  next();
+}
+
+// Cache policy: public catalog/content can be cached briefly (admin edits
+// appear within a minute); anything account/admin/auth is never stored.
+const PUBLIC_CACHE = [/^\/api\/(spots|tours|blog|content|offers|reviews)(\/|$)/, /^\/sitemap\.xml$/, /^\/robots\.txt$/];
+export function cacheHeaders(req, res, next) {
+  if (req.method === 'GET' && PUBLIC_CACHE.some((re) => re.test(req.path))) {
+    if (!res.getHeader('cache-control')) res.setHeader('cache-control', 'public, max-age=60, stale-while-revalidate=300');
+  } else if (req.path.startsWith('/api/')) {
+    res.setHeader('cache-control', 'no-store');
+  }
+  next();
+}

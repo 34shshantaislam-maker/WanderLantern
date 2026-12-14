@@ -35,7 +35,7 @@ function HeroArt() {
 function HeroImage() {
   const [err, setErr] = useState(false);
   if (err) return null;
-  return <><img className="hero-img" src="/images/hero.webp" alt="Bangladesh travel — hills, sea beach and tea gardens" onError={() => setErr(true)} /><div className="hero-shade" aria-hidden="true" /></>;
+  return <><img className="hero-img" src="/images/hero.webp" alt="Bangladesh travel — hills, sea beach and tea gardens" width="1600" height="900" loading="eager" fetchPriority="high" decoding="async" onError={() => setErr(true)} /><div className="hero-shade" aria-hidden="true" /></>;
 }
 
 export default function Home() {

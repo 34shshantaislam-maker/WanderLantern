@@ -8,7 +8,7 @@ import { state, insert, update, remove, find, filter, genId, nowIso, setDbReady,
 import { COUPONS, OFFER_KINDS, couponCheck, priceBooking, refundFor } from './pricing.js';
 import { queueEmail, queueReminders, emailsForBooking, smtpConfigured } from './mailer.js';
 import { SITE_URL, sitemapEntries, buildSitemapXml, buildRobotsTxt } from '../../shared/seo.js';
-import { securityHeaders, corsOptions, limiters, sanitizeBody, honeypot, verifyCaptcha, captchaConfigured, normalizePhone } from './security.js';
+import { securityHeaders, corsOptions, limiters, sanitizeBody, honeypot, verifyCaptcha, captchaConfigured, normalizePhone, compression, cacheHeaders } from './security.js';
 import { hashPassword, verifyPassword, signToken, revokeToken, publicUser, roleForEmail, authRequired, authOptional, adminRequired, requireRoles, staffRequired, STAFF_ROLES, isEmail, isPhone } from './auth.js';
 
 const app = express();
@@ -17,6 +17,8 @@ if (process.env.TRUST_PROXY) app.set('trust proxy', process.env.TRUST_PROXY === 
 app.use(securityHeaders);
 app.use(cors(corsOptions()));
 app.use(express.json({ limit: '200kb' }));
+app.use(compression);
+app.use(cacheHeaders);
 app.use(sanitizeBody);
 app.use(honeypot);
 

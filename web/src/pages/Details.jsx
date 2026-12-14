@@ -64,7 +64,7 @@ export function SpotPage() {
   return <main>
     <PageHero badge={`${spot.region} · ★ ${spot.rating}`} title={lang === 'bn' ? spot.nameBn : spot.name} sub={lang === 'bn' ? spot.descBn : spot.desc} />
     <section className="block" style={{ paddingTop: 36 }}><div className="wrap">
-      <div className="gallery"><SpotImage spot={spot} /></div>
+      <div className="gallery"><SpotImage spot={spot} eager /></div>
       <div className="grid c2" style={{ marginTop: 26 }}>
         <div className="panel"><h3>{lang === 'bn' ? 'আকর্ষণ' : 'Highlights'}</h3>
           <ul className="checklist">{spot.highlights.map(h => <li key={h}><Icon n="spark" />{h}</li>)}</ul></div>
@@ -99,7 +99,7 @@ export function TourPage() {
     <section className="block" style={{ paddingTop: 36 }}><div className="wrap">
       <div className="detail-grid">
         <div>
-          <div className="gallery"><SpotImage spot={spot} title={pkg.name} variant={thumb} /></div>
+          <div className="gallery"><SpotImage spot={spot} title={pkg.name} variant={thumb} eager /></div>
           <div className="thumbs">{artTypes.map((ty, i) =>
             <button key={i} className={thumb === i ? 'on' : ''} onClick={() => setThumb(i)} aria-label={`View ${i + 1}`}><SpotImage spot={spot} variant={i} /></button>)}</div>
           <div className="panel" style={{ marginTop: 24 }}>
