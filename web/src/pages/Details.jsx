@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useParams, useNavigate } from 'react-router-dom';
 import { PACKAGES, spotById, pkgById } from '../../../shared/data.js';
-import { Icon, ScenicArt, SpotImage, TourCard, PageHero, Stars, useWishlist, useLiveCatalog } from '../components.jsx';
+import { Icon, ScenicArt, SpotImage, TourCard, PageHero, Stars, useWishlist, useLiveCatalog, Honeypot, CaptchaField } from '../components.jsx';
 import { useLang } from '../i18n.jsx';
 import { SITE, fmtBDT } from '../config.js';
 import { api, useAuth } from '../auth.jsx';
@@ -153,6 +153,7 @@ export function BookingPage() {
   const [live, setLive] = useState(false);
   const [coupon, setCoupon] = useState(''); const [applied, setApplied] = useState(null);
   const [done, setDone] = useState(null); const [emailStatus, setEmailStatus] = useState(null); const [error, setError] = useState(''); const [busy, setBusy] = useState(false);
+  const [hp, setHp] = useState(''); const [captchaToken, setCaptchaToken] = useState('');
   useEffect(() => { if (user) setForm((f) => ({ name: f.name || user.name, phone: f.phone || user.phone || '', email: f.email || user.email })); }, [user]);
   useEffect(() => {
     if (!pkg) return;
@@ -178,7 +179,7 @@ export function BookingPage() {
   const submit = async (e) => {
     e.preventDefault(); setError(''); setBusy(true);
     try {
-      const d = await api('/api/bookings', { method: 'POST', body: { tourId: pkg.id, date, people, couponCode: applied?.code || '', lang, ...form } });
+      const d = await api('/api/bookings', { method: 'POST', body: { tourId: pkg.id, date, people, couponCode: applied?.code || '', lang, website_url: hp, captchaToken, ...form } });
       setEmailStatus(d.email);
       setDone(d.booking);
       setDepartures((ds) => ds.map((x) => x.date === date ? { ...x, seatsLeft: d.seatsLeft } : x));
@@ -235,6 +236,8 @@ export function BookingPage() {
             {notEnough && <><div className="notice" style={{ marginTop: 16 }}>{t('notEnoughSeats')} {dep.seatsLeft} {t('seatsLeft')}.</div>
               <WaitlistForm tourId={pkg.id} date={date} people={people} /></>}
             {error && <div className="notice" style={{ marginTop: 16 }}>{error}</div>}
+            <Honeypot value={hp} onChange={e => setHp(e.target.value)} />
+            <CaptchaField onToken={setCaptchaToken} />
             <div className="notice" style={{ marginTop: 16 }}>{t('paymentPending')}</div>
             <button className="btn" type="submit" disabled={busy || notEnough} style={{ marginTop: 20, width: '100%', justifyContent: 'center' }}>
               {busy ? '…' : t('submitBooking')}</button>

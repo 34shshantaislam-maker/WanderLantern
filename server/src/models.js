@@ -79,3 +79,6 @@ export const CorporateRequest = mongoose.models.CorporateRequest || mongoose.mod
   people: Number, destination: String, date: String, days: Number, budget: String,
   message: String, status: { type: String, default: 'received' }, lang: String,
 }));
+export const ActivityLog = mongoose.models.ActivityLog || mongoose.model('ActivityLog', schema({
+  action: String, actor: String, role: String, detail: String, ip: String,
+}));

@@ -255,3 +255,41 @@ export function useLiveCatalog() {
 export const PageHero = ({ title, sub, badge }) => (
   <div className="page-hero"><div className="wrap reveal">{badge && <span className="badge">{badge}</span>}<h1>{title}</h1>{sub && <p>{sub}</p>}</div></div>
 );
+
+/* Spam honeypot: invisible to humans, bots fill it and the API rejects.
+   Spread the returned props into the form payload as website_url. */
+export function Honeypot({ value, onChange }) {
+  return (
+    <div aria-hidden="true" style={{ position: 'absolute', left: '-9999px', width: 1, height: 1, overflow: 'hidden' }}>
+      <label>Website<input tabIndex={-1} autoComplete="off" value={value} onChange={onChange} /></label>
+    </div>
+  );
+}
+
+/* Captcha widget (Turnstile or hCaptcha), config-ready: renders only when a
+   site key is configured; otherwise the API relies on honeypot + rate limits
+   and no captcha is claimed. onToken receives the verification token. */
+export function CaptchaField({ onToken }) {
+  const siteKey = SITE.turnstileSiteKey || SITE.hcaptchaSiteKey;
+  const provider = SITE.turnstileSiteKey ? 'turnstile' : 'hcaptcha';
+  const ref = React.useRef(null);
+  React.useEffect(() => {
+    if (!siteKey || !ref.current) return undefined;
+    let widgetId;
+    const render = () => {
+      const apiObj = provider === 'turnstile' ? window.turnstile : window.hcaptcha;
+      if (!apiObj || !ref.current) return;
+      widgetId = apiObj.render(ref.current, { sitekey: siteKey, callback: onToken,
+        'expired-callback': () => onToken(''), 'error-callback': () => onToken('') });
+    };
+    const src = provider === 'turnstile'
+      ? 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'
+      : 'https://js.hcaptcha.com/1/api.js?render=explicit';
+    if (document.querySelector(`script[src="${src}"]`)) render();
+    else { const s = document.createElement('script'); s.src = src; s.async = true; s.onload = render; document.head.appendChild(s); }
+    return () => { const apiObj = provider === 'turnstile' ? window.turnstile : window.hcaptcha; if (apiObj && widgetId !== undefined) apiObj.remove?.(widgetId); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [siteKey]);
+  if (!siteKey) return null;
+  return <div ref={ref} style={{ marginTop: 16 }} />;
+}

@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { BLOG, OFFERS, REVIEWS } from '../../../shared/data.js';
-import { Icon, PageHero, Stars } from '../components.jsx';
+import { Icon, PageHero, Stars, Honeypot, CaptchaField } from '../components.jsx';
 import { useLang } from '../i18n.jsx';
 import { SITE } from '../config.js';
 import { api, useAuth } from '../auth.jsx';
@@ -21,13 +21,14 @@ async function sendMessage(payload) {
 function ContactForm({ kind = 'contact', corporate = false }) {
   const { lang, t } = useLang();
   const [f, setF] = useState({ name: '', phone: '', email: '', subject: '', message: '', people: '', date: '', destination: '' });
+  const [hp, setHp] = useState(''); const [captchaToken, setCaptchaToken] = useState('');
   const [done, setDone] = useState(false); const [busy, setBusy] = useState(false);
   const set = k => e => setF({ ...f, [k]: e.target.value });
   if (done) return <div className="success"><h3 style={{ marginTop: 0 }}>{lang === 'bn' ? 'ধন্যবাদ! বার্তা পেয়েছি।' : 'Thank you! Message received.'}</h3>
     <p>{lang === 'bn' ? 'আমাদের টিম শীঘ্রই ফোন/ইমেইলে যোগাযোগ করবে।' : 'Our team will contact you shortly by phone/email.'}</p></div>;
   return <form className="panel" onSubmit={async e => { e.preventDefault(); setBusy(true);
       await sendMessage({ kind, name: f.name, phone: f.phone, email: f.email, subject: f.subject || kind,
-        message: f.message, meta: corporate ? { people: f.people, date: f.date, destination: f.destination } : {} });
+        message: f.message, website_url: hp, captchaToken, meta: corporate ? { people: f.people, date: f.date, destination: f.destination } : {} });
       setBusy(false); setDone(true); }}>
     <div className="form-grid">
       <div className="field"><label>{t('name')}</label><input required value={f.name} onChange={set('name')} /></div>
@@ -41,6 +42,8 @@ function ContactForm({ kind = 'contact', corporate = false }) {
       <div className="field full"><label>{t('message')}</label><textarea required rows="5" value={f.message} onChange={set('message')}
         placeholder={corporate ? (lang === 'bn' ? 'কর্পোরেট ট্যুরের বিস্তারিত লিখুন…' : 'Tell us about your corporate tour…') : ''} /></div>
     </div>
+    <Honeypot value={hp} onChange={e => setHp(e.target.value)} />
+    <CaptchaField onToken={setCaptchaToken} />
     <button className="btn" disabled={busy} style={{ marginTop: 18 }}>{busy ? '…' : t('send')}</button>
   </form>;
 }
@@ -91,11 +94,12 @@ export function Corporate() {
   useSeo(pageSeo('/corporate', lang));
   const [f, setF] = useState({ company: '', name: user?.name || '', phone: user?.phone || '', email: user?.email || '', people: 20, destination: '', date: '', days: 2, budget: '', message: '' });
   const [done, setDone] = useState(null); const [error, setError] = useState(''); const [busy, setBusy] = useState(false);
+  const [hp, setHp] = useState(''); const [captchaToken, setCaptchaToken] = useState('');
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
   const submit = async (e) => {
     e.preventDefault(); setError(''); setBusy(true);
     try {
-      const d = await api('/api/corporate-requests', { method: 'POST', body: { ...f, people: +f.people, days: +f.days, lang } });
+      const d = await api('/api/corporate-requests', { method: 'POST', body: { ...f, people: +f.people, days: +f.days, lang, website_url: hp, captchaToken } });
       setDone(d);
     } catch (err) {
       setError(err.message === 'Failed to fetch'
@@ -129,6 +133,8 @@ export function Corporate() {
                 <textarea required rows="5" minLength="10" value={f.message} onChange={set('message')}
                   placeholder={lang === 'bn' ? 'কর্পোরেট ট্যুরের বিস্তারিত লিখুন…' : 'Tell us about your corporate tour…'} /></div>
             </div>
+            <Honeypot value={hp} onChange={e => setHp(e.target.value)} />
+            <CaptchaField onToken={setCaptchaToken} />
             {error && <div className="notice" style={{ marginTop: 16 }}>{error}</div>}
             <button className="btn" type="submit" disabled={busy} style={{ marginTop: 18 }}>{busy ? '…' : t('send')}</button>
           </form>}

@@ -496,15 +496,55 @@ function Analytics() {
   </>;
 }
 
+function ActivityLog({ canBackup }) {
+  const [rows, error, reload] = useAdminData('/api/admin/activity?limit=200');
+  const [msg, setMsg] = useState('');
+  const downloadBackup = async () => {
+    setMsg('');
+    try {
+      const headers = {};
+      const adminToken = sessionStorage.getItem('wl-admin-token');
+      if (adminToken) headers['x-admin-token'] = adminToken;
+      else if (getToken()) headers.authorization = `Bearer ${getToken()}`;
+      const r = await fetch(`${SITE.apiUrl}/api/admin/backup`, { headers });
+      if (!r.ok) throw new Error(`Backup failed (${r.status}) — admin role required.`);
+      const blob = await r.blob();
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `wanderlantern-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click(); URL.revokeObjectURL(a.href);
+      setMsg('Backup downloaded. Keep it somewhere safe — it contains customer data.');
+      reload();
+    } catch (e) { setMsg(e.message); }
+  };
+  if (error) return <div className="notice">{error}</div>;
+  if (!rows) return <p>…</p>;
+  return <div className="panel">
+    <div className="row-actions" style={{ justifyContent: 'space-between', marginBottom: 14 }}>
+      <h3 style={{ margin: 0 }}>Activity log</h3>
+      <span className="row-actions">
+        <button className="btn small ghost" onClick={reload}>Refresh</button>
+        {canBackup && <button className="btn small" onClick={downloadBackup}>Download JSON backup</button>}
+      </span>
+    </div>
+    <p className="meta" style={{ marginBottom: 14 }}>Signups, logins, payment verification, cancellations and admin changes. Backup excludes password hashes.</p>
+    {msg && <div className="notice" style={{ marginBottom: 14 }}>{msg}</div>}
+    {rows.length === 0 ? <p className="meta">No activity recorded yet.</p> :
+    <div className="table-wrap"><table className="tbl"><thead><tr><th>When</th><th>Action</th><th>Actor</th><th>Detail</th></tr></thead>
+      <tbody>{rows.map((r) => <tr key={r.id}><td>{new Date(r.createdAt).toLocaleString()}</td><td><span className="badge sky">{r.action}</span></td>
+        <td>{r.actor}{r.role ? ` (${r.role})` : ''}</td><td>{r.detail || '—'}</td></tr>)}</tbody></table></div>}
+  </div>;
+}
+
 export const TABS_BY_ROLE = {
-  admin: ['overview', 'tours', 'bookings', 'payments', 'users', 'offers', 'chat', 'content', 'analytics', 'staff'],
-  manager: ['overview', 'tours', 'bookings', 'payments', 'users', 'offers', 'chat', 'content', 'analytics', 'staff'],
+  admin: ['overview', 'tours', 'bookings', 'payments', 'users', 'offers', 'chat', 'content', 'analytics', 'staff', 'activity'],
+  manager: ['overview', 'tours', 'bookings', 'payments', 'users', 'offers', 'chat', 'content', 'analytics', 'staff', 'activity'],
   guide: ['my-tours'],
   support: ['chat', 'bookings'],
 };
 export const TAB_LABELS = {
   overview: 'Overview', tours: 'Tours & spots', bookings: 'Bookings', payments: 'Payments',
-  users: 'Users', offers: 'Offers', chat: 'Live chat', content: 'Content', analytics: 'Analytics', staff: 'Staff', 'my-tours': 'My tours',
+  users: 'Users', offers: 'Offers', chat: 'Live chat', content: 'Content', analytics: 'Analytics', staff: 'Staff', activity: 'Activity & backup', 'my-tours': 'My tours',
 };
 
 export default function Admin() {
@@ -565,5 +605,6 @@ export default function Admin() {
     {active === 'staff' && <StaffManage canAssign={role === 'admin'} />}
     {active === 'payments' && <PaymentsManage />}
     {active === 'users' && <UsersManage />}
+    {active === 'activity' && <ActivityLog canBackup={role === 'admin'} />}
   </div></main>;
 }

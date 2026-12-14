@@ -8,16 +8,22 @@ import { state, insert, update, remove, find, filter, genId, nowIso, setDbReady,
 import { COUPONS, OFFER_KINDS, couponCheck, priceBooking, refundFor } from './pricing.js';
 import { queueEmail, queueReminders, emailsForBooking, smtpConfigured } from './mailer.js';
 import { SITE_URL, sitemapEntries, buildSitemapXml, buildRobotsTxt } from '../../shared/seo.js';
+import { securityHeaders, corsOptions, limiters, sanitizeBody, honeypot, verifyCaptcha, captchaConfigured, normalizePhone } from './security.js';
 import { hashPassword, verifyPassword, signToken, revokeToken, publicUser, roleForEmail, authRequired, authOptional, adminRequired, requireRoles, staffRequired, STAFF_ROLES, isEmail, isPhone } from './auth.js';
 
 const app = express();
-app.use(cors({ origin: process.env.CLIENT_ORIGIN || true }));
+app.disable('x-powered-by');
+if (process.env.TRUST_PROXY) app.set('trust proxy', process.env.TRUST_PROXY === 'true' ? 1 : process.env.TRUST_PROXY);
+app.use(securityHeaders);
+app.use(cors(corsOptions()));
 app.use(express.json({ limit: '200kb' }));
+app.use(sanitizeBody);
+app.use(honeypot);
 
 if (process.env.MONGODB_URI) {
   mongoose.connect(process.env.MONGODB_URI)
     .then(async () => {
-      setDbReady({ users: models.User, bookings: models.Booking, messages: models.Message, payments: models.Payment, waitlist: models.Waitlist, reviews: models.Review, emails: models.Email, corporateRequests: models.CorporateRequest, tourEdits: models.TourEdit, spotEdits: models.SpotEdit, coupons: models.Coupon, chatThreads: models.ChatThread, chatMessages: models.ChatMessage, blogPosts: models.BlogPost });
+      setDbReady({ users: models.User, bookings: models.Booking, messages: models.Message, payments: models.Payment, waitlist: models.Waitlist, reviews: models.Review, emails: models.Email, corporateRequests: models.CorporateRequest, tourEdits: models.TourEdit, spotEdits: models.SpotEdit, coupons: models.Coupon, chatThreads: models.ChatThread, chatMessages: models.ChatMessage, blogPosts: models.BlogPost, activityLog: models.ActivityLog });
       await loadFromMongo();
       seedCoupons(); seedBlog();
       console.log('MongoDB connected');
@@ -85,6 +91,25 @@ export function seedBlog() {
   }
 }
 seedBlog();
+
+// Activity log: auth events, payment verification, cancellations and every
+// successful admin mutation. Admin-only view at GET /api/admin/activity.
+export function logActivity(req, action, detail = '') {
+  const entry = insert('activityLog', { id: genId('ACT'), action,
+    actor: req?.user?.email || (req?.adminVia === 'token' ? 'admin-token' : 'guest'),
+    role: req?.staffRole || req?.user?.role || '', detail: String(detail).slice(0, 300),
+    ip: req?.ip || '', createdAt: nowIso() });
+  if (state.activityLog.length > 1000) state.activityLog.splice(0, state.activityLog.length - 1000);
+  return entry;
+}
+app.use('/api/admin', (req, res, next) => {
+  if (req.method !== 'GET') {
+    res.on('finish', () => {
+      if (res.statusCode < 400) logActivity(req, `admin.${req.method.toLowerCase()} ${req.baseUrl}${req.path}`, '');
+    });
+  }
+  next();
+});
 
 // Dynamic sitemap/robots: static pages + live spots/tours + published posts.
 // Base URL: SITE_URL env, else the request origin (correct behind a proxy
@@ -160,11 +185,11 @@ app.get('/api/offers', (req, res) => {
 
 // ---------- Auth: email + password, Google/Facebook config-ready ----------
 app.get('/api/auth/providers', (req, res) => res.json({
-  email: true,
+  email: true, captcha: captchaConfigured(), otp: Boolean(process.env.OTP_PROVIDER),
   google: Boolean(process.env.GOOGLE_CLIENT_ID),
   facebook: Boolean(process.env.FACEBOOK_APP_ID && process.env.FACEBOOK_APP_SECRET),
 }));
-app.post('/api/auth/signup', (req, res) => {
+app.post('/api/auth/signup', limiters.auth(), verifyCaptcha, (req, res) => {
   const { name, email, phone, password } = req.body || {};
   if (!name?.trim() || !isEmail(email)) return res.status(400).json({ error: 'Valid name and email are required' });
   if (!password || password.length < 8) return res.status(400).json({ error: 'Password must be at least 8 characters' });
@@ -184,9 +209,10 @@ app.post('/api/auth/signup', (req, res) => {
     passwordHash: hashPassword(password), provider: 'email', role: roleForEmail(cleanEmail),
     wishlist: [], createdAt: nowIso(),
   });
+  logActivity({ user, ip: req.ip }, 'auth.signup', user.email);
   res.status(201).json({ ok: true, token: signToken(user), user: publicUser(user) });
 });
-app.post('/api/auth/login', (req, res) => {
+app.post('/api/auth/login', limiters.auth(), (req, res) => {
   const { email, password } = req.body || {};
   const user = find('users', (u) => u.email === String(email || '').trim().toLowerCase());
   if (!user || !verifyPassword(password || '', user.passwordHash)) {
@@ -194,9 +220,26 @@ app.post('/api/auth/login', (req, res) => {
   }
   user.role = roleForEmail(user.email) === 'admin' ? 'admin' : user.role;
   update('users', user);
+  logActivity({ user, ip: req.ip }, 'auth.login', user.email);
   res.json({ ok: true, token: signToken(user), user: publicUser(user) });
 });
 app.post('/api/auth/logout', authRequired, (req, res) => { revokeToken(req.tokenPayload); res.json({ ok: true }); });
+// Phone OTP login, config-ready: needs an SMS provider account (e.g. a BD
+// SMS gateway) in OTP_PROVIDER + OTP_API_KEY, then a send/verify integration
+// in this section (store hashed code + expiry + attempt count per phone).
+// Until then it honestly returns 501 — no code is sent or faked.
+const otpPending = (res) => res.status(501).json({
+  error: 'Phone OTP login setup pending: connect an SMS provider (OTP_PROVIDER + OTP_API_KEY on the server) to enable it. Email login works now.',
+  setupPending: true,
+});
+app.post('/api/auth/otp/request', limiters.otp(), (req, res) => {
+  if (!isPhone(req.body?.phone)) return res.status(400).json({ error: 'Valid phone number is required' });
+  return otpPending(res);
+});
+app.post('/api/auth/otp/verify', limiters.otp(), (req, res) => {
+  if (!isPhone(req.body?.phone) || !req.body?.code) return res.status(400).json({ error: 'Phone number and code are required' });
+  return otpPending(res);
+});
 app.get('/api/auth/me', authRequired, (req, res) => res.json({ user: publicUser(req.user) }));
 app.patch('/api/auth/me', authRequired, (req, res) => {
   const { name, phone } = req.body || {};
@@ -210,7 +253,7 @@ app.patch('/api/auth/me', authRequired, (req, res) => {
 // Google/Facebook sign-in. Honest states: without server keys this returns a
 // clear setup-pending error; with keys it verifies the provider token for real
 // (Google tokeninfo / Facebook debug_token) before creating a session.
-app.post('/api/auth/oauth/:provider', async (req, res) => {
+app.post('/api/auth/oauth/:provider', limiters.auth(), async (req, res) => {
   const provider = req.params.provider;
   const { credential, accessToken } = req.body || {};
   try {
@@ -245,7 +288,7 @@ app.post('/api/auth/oauth/:provider', async (req, res) => {
   } catch (e) { res.status(502).json({ error: `Provider verification unavailable: ${e.message}` }); }
 });
 
-app.post('/api/bookings', authOptional, async (req, res) => {
+app.post('/api/bookings', limiters.booking(), verifyCaptcha, authOptional, async (req, res) => {
   const { tourId, date, couponCode } = req.body || {};
   const people = Number(req.body?.people);
   const name = (req.body?.name || req.user?.name || '').trim();
@@ -260,6 +303,10 @@ app.post('/api/bookings', authOptional, async (req, res) => {
   if (!dep) return res.status(400).json({ error: 'Invalid departure date' });
   const left = seatsLeft(tourId, date) ?? dep.seatsLeft;
   if (people > left) return res.status(409).json({ error: left === 0 ? 'This date is fully booked. Join the waitlist.' : `Only ${left} seats left on this date`, seatsLeft: left, waitlistAvailable: true });
+  const duplicate = find('bookings', (b) => b.tourId === tourId && b.date === date
+    && ['requested', 'confirmed'].includes(b.status)
+    && normalizePhone(b.phone) === normalizePhone(phone));
+  if (duplicate) return res.status(409).json({ error: `This phone number already has an active booking (${duplicate.id}) for this tour and date. Use booking lookup, or contact us to change it.`, bookingId: duplicate.id, duplicate: true });
   const coupon = couponCheck(couponCode, { date, people }, state.coupons);
   if (!coupon.ok) return res.status(400).json({ error: coupon.error });
   const price = priceBooking(pkg, people, coupon.percent, coupon.maxDiscount);
@@ -298,7 +345,7 @@ export function bookingAccess(req, booking) {
   const phone = req.body?.phone || req.query?.phone;
   return Boolean(phone && phone === booking.phone);
 }
-app.post('/api/bookings/:id/payments', authOptional, (req, res) => {
+app.post('/api/bookings/:id/payments', limiters.payment(), authOptional, (req, res) => {
   const booking = find('bookings', (b) => b.id === req.params.id);
   if (!booking) return res.status(404).json({ error: 'Booking not found' });
   if (!bookingAccess(req, booking)) return res.status(403).json({ error: 'This booking belongs to another account. Log in, or provide the booking phone number.' });
@@ -308,6 +355,12 @@ app.post('/api/bookings/:id/payments', authOptional, (req, res) => {
   if (!PAYMENT_METHODS.includes(method)) return res.status(400).json({ error: 'Choose a payment method: bKash, Nagad, Rocket, card or bank' });
   if (method !== 'card' && (!transactionId || String(transactionId).trim().length < 6)) {
     return res.status(400).json({ error: 'Transaction ID (at least 6 characters) is required for manual verification' });
+  }
+  const txn = String(transactionId || '').trim().toUpperCase();
+  if (txn) {
+    const dupTxn = find('payments', (p) => p.status !== 'failed'
+      && String(p.transactionId || '').trim().toUpperCase() === txn);
+    if (dupTxn) return res.status(409).json({ error: 'This transaction ID has already been submitted. If you paid again, contact us with both receipts.', duplicate: true });
   }
   const payment = insert('payments', {
     id: genId('PAY'), bookingId: booking.id, userId: booking.userId || req.user?.id || '',
@@ -342,6 +395,7 @@ app.patch('/api/admin/payments/:id', requireRoles('admin','manager'), async (req
   payment.verifiedAt = nowIso();
   if (note) payment.note = note;
   update('payments', payment);
+  logActivity(req, `payment.${status}`, `${payment.id} booking ${payment.bookingId} ${payment.method} ৳${payment.amount}`);
   const booking = find('bookings', (b) => b.id === payment.bookingId);
   if (booking) {
     booking.paymentStatus = status;
@@ -360,7 +414,7 @@ app.get('/api/my/bookings', authRequired, (req, res) => {
   res.json(filter('bookings', (b) => b.userId === req.user.id)
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map(bookingView));
 });
-app.post('/api/bookings/lookup', (req, res) => {
+app.post('/api/bookings/lookup', limiters.lookup(), (req, res) => {
   const { id, phone } = req.body || {};
   const booking = find('bookings', (b) => b.id === String(id || '').trim().toUpperCase());
   if (!booking || booking.phone !== phone) return res.status(404).json({ error: 'Booking not found for that ID and phone number' });
@@ -396,6 +450,7 @@ app.post('/api/bookings/:id/cancel', authOptional, async (req, res) => {
   booking.refundStatus = !eligible ? 'no-refund-inside-5-days'
     : booking.paymentStatus === 'verified' ? 'refund-pending' : 'no-verified-payment-to-refund';
   update('bookings', booking);
+  logActivity(req, 'booking.cancel', `${booking.id} refund ৳${refundAmount} (${booking.refundStatus})`);
   const seatsLeftAfter = adjustSeats(booking.tourId, booking.date, booking.people);
   const promoted = promoteWaitlist(booking.tourId, booking.date);
   await queueEmail({ to: booking.email, lang: booking.lang, template: 'booking_cancelled', data: booking, bookingId: booking.id });
@@ -407,7 +462,7 @@ app.post('/api/bookings/:id/cancel', authOptional, async (req, res) => {
       ? `Cancelled ${daysUntilTour} days before tour: 50% of advance (${refundAmount} BDT) refund applies.`
       : 'Cancelled inside 5 days of tour: no refund and no date change, per policy.' });
 });
-app.post('/api/waitlist', authOptional, async (req, res) => {
+app.post('/api/waitlist', limiters.booking(), authOptional, async (req, res) => {
   const { tourId, date } = req.body || {};
   const people = Number(req.body?.people);
   const name = (req.body?.name || req.user?.name || '').trim();
@@ -509,7 +564,7 @@ app.post('/api/admin/reminders/run', requireRoles('admin','manager'), async (req
 
 
 // ---------- Corporate custom tour requests ----------
-app.post('/api/corporate-requests', authOptional, async (req, res) => {
+app.post('/api/corporate-requests', limiters.corporate(), verifyCaptcha, authOptional, async (req, res) => {
   const b = req.body || {};
   const company = String(b.company || '').trim();
   const name = String(b.name || req.user?.name || '').trim();
@@ -782,7 +837,7 @@ function customerThreadAccess(req, thread) {
   const key = req.body?.guestKey || req.query?.guestKey || req.headers['x-chat-key'];
   return Boolean(key && thread.guestKey && key === thread.guestKey);
 }
-app.post('/api/chat/threads', authOptional, (req, res) => {
+app.post('/api/chat/threads', limiters.chat(), authOptional, (req, res) => {
   const name = String(req.body?.name || req.user?.name || '').trim();
   const email = String(req.body?.email || req.user?.email || '').trim().toLowerCase();
   const phone = String(req.body?.phone || req.user?.phone || '').trim();
@@ -808,7 +863,7 @@ app.get('/api/chat/threads/:id/messages', authOptional, (req, res) => {
   if (!req.query.peek) { thread.unreadForCustomer = 0; update('chatThreads', thread); }
   res.json({ thread: threadView(thread), messages: threadMessages(thread.id) });
 });
-app.post('/api/chat/threads/:id/messages', authOptional, (req, res) => {
+app.post('/api/chat/threads/:id/messages', limiters.chat(), authOptional, (req, res) => {
   const thread = find('chatThreads', (t) => t.id === req.params.id);
   if (!customerThreadAccess(req, thread)) return res.status(403).json({ error: 'Chat access denied' });
   const text = String(req.body?.text || '').trim();
@@ -955,7 +1010,38 @@ app.get('/api/admin/export/revenue.csv', requireRoles('admin', 'manager'), (req,
 });
 
 
-app.post('/api/messages', (req, res) => {
+app.get('/api/admin/activity', requireRoles('admin', 'manager'), (req, res) => {
+  const limit = Math.min(500, Math.max(1, Number(req.query.limit) || 200));
+  res.json([...state.activityLog].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, limit));
+});
+// Full JSON backup (admin only). Password hashes and chat guest keys are
+// stripped — a backup file must never become a credential leak.
+export function backupSnapshot() {
+  const clean = (rows, drop = []) => rows.map((r) => {
+    const out = { ...r };
+    for (const k of drop) delete out[k];
+    return out;
+  });
+  const data = {
+    users: clean(state.users, ['passwordHash']),
+    bookings: clean(state.bookings), payments: clean(state.payments),
+    waitlist: clean(state.waitlist), reviews: clean(state.reviews),
+    corporateRequests: clean(state.corporateRequests), emails: clean(state.emails),
+    messages: clean(state.messages), tourEdits: clean(state.tourEdits),
+    spotEdits: clean(state.spotEdits), coupons: clean(state.coupons),
+    chatThreads: clean(state.chatThreads, ['guestKey']), chatMessages: clean(state.chatMessages),
+    blogPosts: clean(state.blogPosts), activityLog: clean(state.activityLog),
+  };
+  return { service: 'wanderlantern', exportedAt: nowIso(), db: isDbReady() ? 'mongodb' : 'seed-fallback',
+    counts: Object.fromEntries(Object.entries(data).map(([k, v]) => [k, v.length])), data };
+}
+app.get('/api/admin/backup', requireRoles('admin'), (req, res) => {
+  logActivity(req, 'admin.backup', 'JSON backup downloaded');
+  res.setHeader('content-type', 'application/json; charset=utf-8');
+  res.setHeader('content-disposition', `attachment; filename="wanderlantern-backup-${nowIso().slice(0, 10)}.json"`);
+  res.send(JSON.stringify(backupSnapshot(), null, 2));
+});
+app.post('/api/messages', limiters.contact(), verifyCaptcha, (req, res) => {
   const { kind, name, phone, email, subject, message, meta } = req.body || {};
   if (!name || !message) return res.status(400).json({ error: 'name and message are required' });
   insert('messages', { id: genId('MSG'), kind: kind || 'contact', name, phone: phone || '', email: email || '', subject: subject || '', message, meta: meta || {}, createdAt: nowIso() });
@@ -965,6 +1051,23 @@ app.use((req, res) => res.status(404).json({ error: 'Not found' }));
 const port = process.env.PORT || 4000;
 if (process.env.NODE_ENV !== 'test') {
   setInterval(() => queueReminders(3).catch(() => {}), 6 * 3600 * 1000).unref();
+  // Optional auto-backup: BACKUP_INTERVAL_HOURS=24 BACKUP_DIR=./backups writes
+  // timestamped JSON snapshots. Note free hosts have ephemeral disks — for
+  // real safety also enable MongoDB Atlas backups / download from Admin.
+  const backupHours = Number(process.env.BACKUP_INTERVAL_HOURS);
+  if (backupHours > 0) {
+    const writeBackup = async () => {
+      try {
+        const fs = await import('node:fs/promises');
+        const dir = process.env.BACKUP_DIR || './backups';
+        await fs.mkdir(dir, { recursive: true });
+        const name = `wanderlantern-backup-${nowIso().replace(/[:.]/g, '-')}.json`;
+        await fs.writeFile(`${dir}/${name}`, JSON.stringify(backupSnapshot(), null, 2));
+        console.log(`Auto-backup written: ${dir}/${name}`);
+      } catch (e) { console.warn('Auto-backup failed:', e.message); }
+    };
+    setInterval(writeBackup, backupHours * 3600 * 1000).unref();
+  }
   app.listen(port, () => console.log(`WanderLantern API on http://localhost:${port}`));
 }
 export default app;

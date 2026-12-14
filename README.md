@@ -80,6 +80,20 @@ Reviews are verified-booking only. Notifications are email only. Custom tours ar
   HTML shells with meta + JSON-LD + noscript content for all 124 public URLs
   into `web/dist/` (see `web/scripts/prerender.mjs`). Set `VITE_SITE_URL`
   (web) / `SITE_URL` (server) to the real origin after the domain connects.
+- Security: helmet-style headers (CSP, nosniff, frame deny, HSTS on HTTPS),
+  CORS locked to `CLIENT_ORIGIN`, per-route rate limits (auth/OTP/booking/
+  payment/chat/contact/corporate/lookup, env-tunable `RATE_LIMIT_*`, 429 JSON),
+  HTML/control-char sanitization of user text, honeypot field on public forms,
+  Turnstile/hCaptcha verification when `TURNSTILE_SECRET_KEY`/`HCAPTCHA_SECRET_KEY`
+  (server) + `VITE_TURNSTILE_SITE_KEY`/`VITE_HCAPTCHA_SITE_KEY` (web) are set
+  (until then honeypot + rate limits apply — no captcha is claimed), fraud
+  checks (duplicate active booking per phone+tour+date, duplicate payment
+  transaction ID), phone-OTP endpoints returning an honest 501 until an SMS
+  provider (`OTP_PROVIDER`/`OTP_API_KEY`) is connected, an activity log
+  (Admin → Activity & backup) and admin-only JSON backup download plus
+  `cd server && ADMIN_TOKEN=... npm run backup` and optional auto-backup
+  (`BACKUP_INTERVAL_HOURS`/`BACKUP_DIR`; free-host disks are ephemeral, so
+  also enable MongoDB Atlas backups).
 - Analytics: bookings/revenue by month and spot, top tours, CSV export.
   Google Analytics is config-ready: set `VITE_GA_ID` in `web/.env` — no tracking
   script loads until then.

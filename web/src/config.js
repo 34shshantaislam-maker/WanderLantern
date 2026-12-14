@@ -16,5 +16,7 @@ export const SITE = {
   // Public site origin for canonical/OG URLs. Set VITE_SITE_URL after the
   // domain is connected; defaults to the target domain.
   siteUrl: import.meta.env.VITE_SITE_URL || 'https://wanderlantern.com',
+  turnstileSiteKey: import.meta.env.VITE_TURNSTILE_SITE_KEY || '',
+  hcaptchaSiteKey: import.meta.env.VITE_HCAPTCHA_SITE_KEY || '',
 };
 export const fmtBDT = (n) => '৳' + Math.round(n).toLocaleString('en-IN');

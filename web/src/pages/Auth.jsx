@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
-import { PageHero, Icon } from '../components.jsx';
+import { PageHero, Icon, Honeypot, CaptchaField } from '../components.jsx';
 import { useLang } from '../i18n.jsx';
 import { useAuth, api } from '../auth.jsx';
 import { SITE } from '../config.js';
@@ -59,11 +59,12 @@ function AuthForm({ mode }) {
   const navigate = useNavigate(); const location = useLocation();
   const [f, setF] = useState({ name: '', email: '', phone: '', password: '' });
   const [error, setError] = useState(''); const [busy, setBusy] = useState(false);
+  const [hp, setHp] = useState(''); const [captchaToken, setCaptchaToken] = useState('');
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
   const submit = async (e) => {
     e.preventDefault(); setError(''); setBusy(true);
     try {
-      if (mode === 'signup') await signup({ name: f.name, email: f.email, phone: f.phone, password: f.password });
+      if (mode === 'signup') await signup({ name: f.name, email: f.email, phone: f.phone, password: f.password, website_url: hp, captchaToken });
       else await login(f.email, f.password);
       navigate(location.state?.from || '/profile');
     } catch (err) {
@@ -88,6 +89,8 @@ function AuthForm({ mode }) {
             <input required type="password" minLength={8} value={f.password} onChange={set('password')}
               autoComplete={mode === 'signup' ? 'new-password' : 'current-password'} placeholder={t('passwordHint')} /></div>
         </div>
+        <Honeypot value={hp} onChange={e => setHp(e.target.value)} />
+        {mode === 'signup' && <CaptchaField onToken={setCaptchaToken} />}
         {error && <div className="notice" style={{ marginTop: 16 }}>{error}</div>}
         <button className="btn" type="submit" disabled={busy} style={{ marginTop: 20, width: '100%', justifyContent: 'center' }}>
           {busy ? '…' : mode === 'signup' ? t('createAccount') : t('login')}</button>

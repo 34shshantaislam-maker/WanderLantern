@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "node --watch src/index.js",
     "start": "node src/index.js",
-    "test": "node test/api-test.mjs"
+    "test": "node test/api-test.mjs",
+    "backup": "node scripts/backup.mjs"
   },
   "dependencies": {
     "cors": "^2.8.5",
