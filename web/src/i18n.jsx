@@ -5,8 +5,19 @@ const dict = {
 };
 const Ctx = createContext(null);
 export function LangProvider({ children }) {
-  const [lang, setLang] = useState(() => localStorage.getItem('wl-lang') || 'en');
-  useEffect(() => { localStorage.setItem('wl-lang', lang); document.documentElement.lang = lang === 'bn' ? 'bn' : 'en'; document.title = lang === 'bn' ? 'WanderLantern — সেরা দামে সহজে ট্যুর বুক করুন' : 'WanderLantern — Book Tours Easily at Best Price'; }, [lang]);
+  const [lang, setLang] = useState(() => {
+    const q = new URLSearchParams(window.location.search).get('lang');
+    return q === 'bn' || q === 'en' ? q : (localStorage.getItem('wl-lang') || 'en');
+  });
+  useEffect(() => {
+    localStorage.setItem('wl-lang', lang);
+    document.documentElement.lang = lang === 'bn' ? 'bn' : 'en';
+    // Keep ?lang=bn in the URL so Bangla pages are shareable/indexable
+    // (hreflang alternates point at the same URL with this parameter).
+    const url = new URL(window.location.href);
+    if (lang === 'bn') url.searchParams.set('lang', 'bn'); else url.searchParams.delete('lang');
+    window.history.replaceState(null, '', url);
+  }, [lang]);
   const t = (k) => dict[lang][k] || dict.en[k] || k;
   return <Ctx.Provider value={{ lang, setLang, t }}>{children}</Ctx.Provider>;
 }

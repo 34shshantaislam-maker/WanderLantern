@@ -4,6 +4,8 @@ import { SPOTS, PACKAGES, REVIEWS, BLOG, spotById } from '../../../shared/data.j
 import { Icon, TourCard, SpotCard, Stars, useWishlist, useLiveCatalog } from '../components.jsx';
 import { useLang } from '../i18n.jsx';
 import { SITE } from '../config.js';
+import { useSeo, BASE } from '../seo.jsx';
+import { routeMeta, organizationLd, websiteLd } from '../../../shared/seo.js';
 
 function HeroArt() {
   return (
@@ -33,11 +35,13 @@ function HeroArt() {
 function HeroImage() {
   const [err, setErr] = useState(false);
   if (err) return null;
-  return <><img className="hero-img" src="/images/hero.webp" alt="Bangladesh hills, sea and tea gardens illustration" onError={() => setErr(true)} /><div className="hero-shade" aria-hidden="true" /></>;
+  return <><img className="hero-img" src="/images/hero.webp" alt="Bangladesh travel — hills, sea beach and tea gardens" onError={() => setErr(true)} /><div className="hero-shade" aria-hidden="true" /></>;
 }
 
 export default function Home() {
   const { lang, t } = useLang();
+  const m = routeMeta('/');
+  useSeo({ title: lang === 'bn' ? 'WanderLantern — সেরা দামে সহজে ট্যুর বুক করুন' : m.title, description: m.desc, path: '/', lang, jsonLd: [organizationLd(BASE), websiteLd(BASE)] });
   const nav = useNavigate();
   const [wish, toggleWish] = useWishlist();
   const [dest, setDest] = useState(''); const [date, setDate] = useState(''); const [people, setPeople] = useState(2);

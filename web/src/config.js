@@ -13,5 +13,8 @@ export const SITE = {
   facebookAppId: import.meta.env.VITE_FACEBOOK_APP_ID || '',
   // Google Analytics measurement ID (G-XXXX). Empty = no tracking script at all.
   gaId: import.meta.env.VITE_GA_ID || '',
+  // Public site origin for canonical/OG URLs. Set VITE_SITE_URL after the
+  // domain is connected; defaults to the target domain.
+  siteUrl: import.meta.env.VITE_SITE_URL || 'https://wanderlantern.com',
 };
 export const fmtBDT = (n) => '৳' + Math.round(n).toLocaleString('en-IN');

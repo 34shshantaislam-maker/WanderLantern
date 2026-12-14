@@ -72,6 +72,14 @@ Reviews are verified-booking only. Notifications are email only. Custom tours ar
   editable in Admin → Offers. Seed codes: WANDER10, SEASON15, EARLYBIRD, GROUP6, REFER.
 - Live chat: site-wide widget for guests and logged-in customers, support inbox
   in the admin panel with unread counts and history (polling).
+- SEO: per-page title/meta/Open Graph/Twitter/canonical + EN/BN hreflang
+  (Bangla = same URL with `?lang=bn`), JSON-LD (Organization/WebSite,
+  TouristTrip + Product/Offer, TouristAttraction, FAQPage, BlogPosting,
+  BreadcrumbList), dynamic `GET /sitemap.xml` + `/robots.txt` on the API and
+  a static fallback in `web/public/`. `npm run build` also prerenders static
+  HTML shells with meta + JSON-LD + noscript content for all 124 public URLs
+  into `web/dist/` (see `web/scripts/prerender.mjs`). Set `VITE_SITE_URL`
+  (web) / `SITE_URL` (server) to the real origin after the domain connects.
 - Analytics: bookings/revenue by month and spot, top tours, CSV export.
   Google Analytics is config-ready: set `VITE_GA_ID` in `web/.env` — no tracking
   script loads until then.

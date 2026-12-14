@@ -4,9 +4,13 @@ import { SPOTS, PACKAGES, spotById } from '../../../shared/data.js';
 import { TourCard, SpotCard, PageHero, useWishlist, useLiveCatalog } from '../components.jsx';
 import { useLang } from '../i18n.jsx';
 import { fmtBDT } from '../config.js';
+import { useSeo, BASE } from '../seo.jsx';
+import { routeMeta, breadcrumbLd } from '../../../shared/seo.js';
 
 export function Destinations() {
-  const { t } = useLang();
+  const { lang, t } = useLang();
+  const m = routeMeta('/destinations');
+  useSeo({ title: m.title, description: m.desc, path: '/destinations', lang, jsonLd: [breadcrumbLd(BASE, [['Home', '/'], ['Destinations', '/destinations']])] });
   const live = useLiveCatalog();
   return <main><PageHero badge="25" title={t('topDestinations')} sub={t('topDestSub')} />
     <section className="block"><div className="wrap"><div className="grid c5">
@@ -16,6 +20,8 @@ export function Destinations() {
 
 export default function Tours() {
   const { lang, t } = useLang();
+  const m = routeMeta('/tours');
+  useSeo({ title: m.title, description: m.desc, path: '/tours', lang, jsonLd: [breadcrumbLd(BASE, [['Home', '/'], ['Tours', '/tours']])] });
   const [params] = useSearchParams();
   const [wish, toggleWish] = useWishlist();
   const [q, setQ] = useState('');

@@ -7,6 +7,7 @@ import * as models from './models.js';
 import { state, insert, update, remove, find, filter, genId, nowIso, setDbReady, isDbReady, loadFromMongo, seatsLeft, adjustSeats, setSeats, availability } from './store.js';
 import { COUPONS, OFFER_KINDS, couponCheck, priceBooking, refundFor } from './pricing.js';
 import { queueEmail, queueReminders, emailsForBooking, smtpConfigured } from './mailer.js';
+import { SITE_URL, sitemapEntries, buildSitemapXml, buildRobotsTxt } from '../../shared/seo.js';
 import { hashPassword, verifyPassword, signToken, revokeToken, publicUser, roleForEmail, authRequired, authOptional, adminRequired, requireRoles, staffRequired, STAFF_ROLES, isEmail, isPhone } from './auth.js';
 
 const app = express();
@@ -85,6 +86,24 @@ export function seedBlog() {
 }
 seedBlog();
 
+// Dynamic sitemap/robots: static pages + live spots/tours + published posts.
+// Base URL: SITE_URL env, else the request origin (correct behind a proxy
+// once trust proxy is set), else the target domain.
+export const siteBase = (req) => (process.env.SITE_URL || (req ? `${req.protocol}://${req.get('host')}` : '') || SITE_URL).replace(/\/$/, '');
+app.get('/sitemap.xml', (req, res) => {
+  const entries = sitemapEntries({
+    spots: SPOTS.map(effectiveSpot).filter((x) => x.active),
+    packages: PACKAGES.map(effectivePkg).filter((p) => p.active && effectiveSpot(spotById(p.spotId)).active),
+    posts: state.blogPosts.filter((b) => b.published !== false),
+  });
+  res.setHeader('content-type', 'application/xml; charset=utf-8');
+  res.setHeader('cache-control', 'public, max-age=3600');
+  res.send(buildSitemapXml(siteBase(req), entries));
+});
+app.get('/robots.txt', (req, res) => {
+  res.setHeader('content-type', 'text/plain; charset=utf-8');
+  res.send(buildRobotsTxt(siteBase(req)));
+});
 app.get('/api/health', (req, res) => res.json({ ok: true, service: 'wanderlantern-api', db: isDbReady() ? 'mongodb' : 'seed-fallback', spots: SPOTS.length, packages: PACKAGES.length }));
 app.get('/api/spots', (req, res) => res.json(SPOTS.map(effectiveSpot).filter((x) => x.active)));
 app.get('/api/spots/:id', (req, res) => { const s = liveSpot(req.params.id); return s ? res.json({ ...s, packages: PACKAGES.filter(p => p.spotId === s.id).map(effectivePkg).filter(p => p.active) }) : res.status(404).json({ error: 'Spot not found' }); });

@@ -8,6 +8,8 @@ import { api, useAuth } from '../auth.jsx';
 import { PaymentPanel } from './Payment.jsx';
 import { WaitlistForm } from './MyBookings.jsx';
 import { ReviewsSection } from './Wishlist.jsx';
+import { useSeo, BASE } from '../seo.jsx';
+import { spotTitle, spotDesc, tourTitle, tourDesc, spotLd, tourLd, productLd, breadcrumbLd } from '../../../shared/seo.js';
 
 function Weather({ spot }) {
   const { t, lang } = useLang();
@@ -54,6 +56,9 @@ export function SpotPage() {
   const [wish, toggleWish] = useWishlist();
   const spot = spotById(id);
   const live = useLiveCatalog();
+  useSeo(spot ? { title: spotTitle(spot), description: spotDesc(spot), path: `/spot/${spot.id}`, image: `/images/spots/${spot.id}.webp`, lang,
+    jsonLd: [spotLd(BASE, spot), breadcrumbLd(BASE, [['Home', '/'], ['Destinations', '/destinations'], [spot.name, `/spot/${spot.id}`]])] }
+    : { title: '404 | WanderLantern', description: 'Page not found.', path: '/destinations', lang, noindex: true });
   if (!spot || !live.spotLive(spot.id)) return <main className="wrap" style={{ padding: '90px 0', textAlign: 'center' }}><h1>404</h1><Link className="btn" to="/destinations">{t('destinations')}</Link></main>;
   const pkgs = PACKAGES.filter(p => p.spotId === spot.id).map(p => live.pkg(p)).filter(p => !p.inactive);
   return <main>
@@ -79,6 +84,10 @@ export function TourPage() {
   const live = useLiveCatalog();
   const basePkg = pkgById(id);
   const pkg = basePkg ? live.pkg(basePkg) : null;
+  const seoSpot = basePkg ? spotById(basePkg.spotId) : null;
+  useSeo(basePkg && seoSpot ? { title: tourTitle(pkg, seoSpot), description: tourDesc(pkg, seoSpot), path: `/tour/${pkg.id}`, image: `/images/spots/${seoSpot.id}.webp`, lang,
+    jsonLd: [tourLd(BASE, pkg, seoSpot), productLd(BASE, pkg, seoSpot), breadcrumbLd(BASE, [['Home', '/'], ['Tours', '/tours'], [seoSpot.name, `/spot/${seoSpot.id}`], [pkg.name, `/tour/${pkg.id}`]])] }
+    : { title: '404 | WanderLantern', description: 'Page not found.', path: '/tours', lang, noindex: true });
   if (!pkg || pkg.inactive) return <main className="wrap" style={{ padding: '90px 0', textAlign: 'center' }}><h1>404</h1><Link className="btn" to="/tours">{t('tours')}</Link></main>;
   const spot = spotById(pkg.spotId);
   const unit = pkg.price * (1 - pkg.discount / 100);
