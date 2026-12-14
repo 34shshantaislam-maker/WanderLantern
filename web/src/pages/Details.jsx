@@ -6,6 +6,7 @@ import { useLang } from '../i18n.jsx';
 import { SITE, fmtBDT } from '../config.js';
 import { api, useAuth } from '../auth.jsx';
 import { PaymentPanel } from './Payment.jsx';
+import { WaitlistForm } from './MyBookings.jsx';
 
 function Weather({ spot }) {
   const { t, lang } = useLang();
@@ -187,7 +188,9 @@ export function BookingPage() {
           <PaymentPanel booking={done} onUpdate={setDone} />
           <p style={{ marginTop: 16, display: 'flex', gap: 12, flexWrap: 'wrap' }}>
             <Link className="btn" to="/tours">{t('viewAll')} {t('tours')}</Link>
-            {user && <Link className="btn ghost" to="/profile">{t('profile')}</Link>}
+            {user
+              ? <Link className="btn ghost" to="/my-bookings">{t('viewMyBookings')}</Link>
+              : <Link className="btn ghost" to="/booking-lookup">{t('guestLookup')}</Link>}
           </p>
         </div>
       : <div className="detail-grid">
@@ -212,7 +215,8 @@ export function BookingPage() {
                 {applied && <p className="meta" style={{ color: 'var(--green)', fontWeight: 700, marginTop: 6 }}>{t('couponApplied')}: {applied.code} (-{applied.percent}%)</p>}
               </div>
             </div>
-            {notEnough && <div className="notice" style={{ marginTop: 16 }}>{t('notEnoughSeats')} {dep.seatsLeft} {t('seatsLeft')}.</div>}
+            {notEnough && <><div className="notice" style={{ marginTop: 16 }}>{t('notEnoughSeats')} {dep.seatsLeft} {t('seatsLeft')}.</div>
+              <WaitlistForm tourId={pkg.id} date={date} people={people} /></>}
             {error && <div className="notice" style={{ marginTop: 16 }}>{error}</div>}
             <div className="notice" style={{ marginTop: 16 }}>{t('paymentPending')}</div>
             <button className="btn" type="submit" disabled={busy || notEnough} style={{ marginTop: 20, width: '100%', justifyContent: 'center' }}>

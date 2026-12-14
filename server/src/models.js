@@ -35,3 +35,9 @@ export const Payment = mongoose.models.Payment || mongoose.model('Payment', sche
   status: { type: String, default: 'pending_verification' }, // pending_verification -> verified / failed
   mode: { type: String, default: 'manual-verification' }, verifiedBy: String, verifiedAt: String, note: String,
 }));
+export const Waitlist = mongoose.models.Waitlist || mongoose.model('Waitlist', schema({
+  userId: String, tourId: String, tourName: String, date: String, people: Number,
+  name: String, phone: String, email: String,
+  status: { type: String, default: 'waiting' }, // waiting -> seat_available / cancelled
+  notifiedAt: String, note: String,
+}));

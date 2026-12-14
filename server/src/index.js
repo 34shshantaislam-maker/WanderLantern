@@ -4,7 +4,7 @@ import mongoose from 'mongoose';
 import { SPOTS, PACKAGES, BLOG, REVIEWS, OFFERS, spotById, pkgById } from '../../shared/data.js';
 import * as models from './models.js';
 import { state, insert, update, find, filter, genId, nowIso, setDbReady, isDbReady, loadFromMongo, seatsLeft, adjustSeats, availability } from './store.js';
-import { COUPONS, couponCheck, priceBooking } from './pricing.js';
+import { COUPONS, couponCheck, priceBooking, refundFor } from './pricing.js';
 import { hashPassword, verifyPassword, signToken, revokeToken, publicUser, roleForEmail, authRequired, authOptional, adminRequired, isEmail, isPhone } from './auth.js';
 
 const app = express();
@@ -14,7 +14,7 @@ app.use(express.json({ limit: '200kb' }));
 if (process.env.MONGODB_URI) {
   mongoose.connect(process.env.MONGODB_URI)
     .then(async () => {
-      setDbReady({ users: models.User, bookings: models.Booking, messages: models.Message, payments: models.Payment });
+      setDbReady({ users: models.User, bookings: models.Booking, messages: models.Message, payments: models.Payment, waitlist: models.Waitlist });
       await loadFromMongo();
       console.log('MongoDB connected');
     })
@@ -233,6 +233,98 @@ app.patch('/api/admin/payments/:id', adminRequired, (req, res) => {
     update('bookings', booking);
   }
   res.json({ ok: true, payment, booking });
+});
+
+
+// ---------- My bookings, cancellation policy, waitlist ----------
+const bookingView = (b) => ({ ...b, refundPreview: b.status === 'cancelled' ? null : refundFor(b),
+  payments: filter('payments', (p) => p.bookingId === b.id) });
+app.get('/api/my/bookings', authRequired, (req, res) => {
+  res.json(filter('bookings', (b) => b.userId === req.user.id)
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map(bookingView));
+});
+app.post('/api/bookings/lookup', (req, res) => {
+  const { id, phone } = req.body || {};
+  const booking = find('bookings', (b) => b.id === String(id || '').trim().toUpperCase());
+  if (!booking || booking.phone !== phone) return res.status(404).json({ error: 'Booking not found for that ID and phone number' });
+  res.json({ booking: bookingView(booking) });
+});
+app.get('/api/bookings/:id', authOptional, (req, res) => {
+  const booking = find('bookings', (b) => b.id === req.params.id);
+  if (!booking) return res.status(404).json({ error: 'Booking not found' });
+  if (!bookingAccess(req, booking)) return res.status(403).json({ error: 'Access denied' });
+  res.json({ booking: bookingView(booking) });
+});
+function promoteWaitlist(tourId, date) {
+  let left = seatsLeft(tourId, date) ?? 0;
+  const promoted = [];
+  for (const w of filter('waitlist', (x) => x.tourId === tourId && x.date === date && x.status === 'waiting')) {
+    if (w.people <= left) {
+      w.status = 'seat_available'; w.notifiedAt = nowIso();
+      w.note = 'A seat opened for your date. Please book now to confirm — the seat is not held.';
+      update('waitlist', w); promoted.push(w); left -= w.people;
+    }
+  }
+  return promoted;
+}
+app.post('/api/bookings/:id/cancel', authOptional, (req, res) => {
+  const booking = find('bookings', (b) => b.id === req.params.id);
+  if (!booking) return res.status(404).json({ error: 'Booking not found' });
+  if (!bookingAccess(req, booking)) return res.status(403).json({ error: 'Access denied' });
+  if (booking.status === 'cancelled') return res.status(409).json({ error: 'Booking is already cancelled' });
+  if (booking.status === 'completed') return res.status(409).json({ error: 'Completed tours cannot be cancelled' });
+  const { daysUntilTour, eligible, refundAmount } = refundFor(booking);
+  booking.status = 'cancelled'; booking.cancelledAt = nowIso();
+  booking.refundAmount = refundAmount;
+  booking.refundStatus = !eligible ? 'no-refund-inside-5-days'
+    : booking.paymentStatus === 'verified' ? 'refund-pending' : 'no-verified-payment-to-refund';
+  update('bookings', booking);
+  const seatsLeftAfter = adjustSeats(booking.tourId, booking.date, booking.people);
+  const promoted = promoteWaitlist(booking.tourId, booking.date);
+  res.json({ ok: true, booking: bookingView(booking), daysUntilTour, refundAmount,
+    refundStatus: booking.refundStatus, seatsLeft: seatsLeftAfter,
+    waitlistPromoted: promoted.length,
+    note: eligible
+      ? `Cancelled ${daysUntilTour} days before tour: 50% of advance (${refundAmount} BDT) refund applies.`
+      : 'Cancelled inside 5 days of tour: no refund and no date change, per policy.' });
+});
+app.post('/api/waitlist', authOptional, (req, res) => {
+  const { tourId, date } = req.body || {};
+  const people = Number(req.body?.people);
+  const name = (req.body?.name || req.user?.name || '').trim();
+  const phone = (req.body?.phone || req.user?.phone || '').trim();
+  const email = (req.body?.email || req.user?.email || '').trim().toLowerCase();
+  const pkg = pkgById(tourId);
+  if (!pkg || !pkg.departures.some((d) => d.date === date)) return res.status(400).json({ error: 'Valid tour and departure date are required' });
+  if (!name || !isPhone(phone)) return res.status(400).json({ error: 'Valid name and phone number are required' });
+  if (email && !isEmail(email)) return res.status(400).json({ error: 'Invalid email address' });
+  if (!Number.isInteger(people) || people < 1 || people > 40) return res.status(400).json({ error: 'People must be between 1 and 40' });
+  const left = seatsLeft(tourId, date) ?? 0;
+  if (people <= left) return res.status(400).json({ error: `Seats are available (${left} left) — please book directly instead of joining the waitlist.`, seatsLeft: left });
+  const entry = insert('waitlist', { id: genId('WAIT'), userId: req.user?.id || '', tourId, tourName: pkg.name,
+    date, people, name, phone, email, status: 'waiting', createdAt: nowIso() });
+  res.status(201).json({ ok: true, waitlist: entry, position: filter('waitlist', (w) => w.tourId === tourId && w.date === date && w.status === 'waiting').length });
+});
+app.get('/api/my/waitlist', authRequired, (req, res) => {
+  res.json(filter('waitlist', (w) => w.userId === req.user.id).sort((a, b) => b.createdAt.localeCompare(a.createdAt)));
+});
+app.delete('/api/waitlist/:id', authOptional, (req, res) => {
+  const entry = find('waitlist', (w) => w.id === req.params.id);
+  if (!entry) return res.status(404).json({ error: 'Waitlist entry not found' });
+  const phone = req.body?.phone || req.query?.phone;
+  if (!((req.user && entry.userId === req.user.id) || (phone && phone === entry.phone))) {
+    return res.status(403).json({ error: 'Access denied' });
+  }
+  entry.status = 'cancelled'; update('waitlist', entry);
+  res.json({ ok: true, waitlist: entry });
+});
+// Admin: mark a tour completed (also unlocks verified reviews).
+app.patch('/api/admin/bookings/:id', adminRequired, (req, res) => {
+  const booking = find('bookings', (b) => b.id === req.params.id);
+  if (!booking) return res.status(404).json({ error: 'Booking not found' });
+  if (req.body?.status !== 'completed') return res.status(400).json({ error: 'Only status=completed is supported here' });
+  booking.status = 'completed'; update('bookings', booking);
+  res.json({ ok: true, booking: bookingView(booking) });
 });
 
 app.post('/api/messages', (req, res) => {
