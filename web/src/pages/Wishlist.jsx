@@ -29,7 +29,7 @@ export function ReviewsSection({ pkg }) {
   const [rating, setRating] = useState(5); const [text, setText] = useState('');
   const [msg, setMsg] = useState(''); const [error, setError] = useState(''); const [busy, setBusy] = useState(false);
   const load = () => api(`/api/tours/${pkg.id}/reviews`, { auth: false }).then(setData).catch(() => setData({ reviews: [], count: 0 }));
-  useEffect(load, [pkg.id]);
+  useEffect(() => { load(); }, [pkg.id]);
   const submit = async (e) => {
     e.preventDefault(); setError(''); setMsg(''); setBusy(true);
     try {

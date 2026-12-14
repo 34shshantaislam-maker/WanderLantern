@@ -53,15 +53,20 @@ export function Header() {
       <button className="burger" aria-label="Menu" onClick={() => setOpen(!open)}><Icon n="menu" /></button>
       <nav className={open ? 'open' : ''}>
         {links.map(([to, label]) => <NavLink key={to} to={to} end={to === '/'} onClick={() => setOpen(false)} className={({ isActive }) => isActive ? 'active' : ''}>{label}</NavLink>)}
+        <NavLink to="/wishlist" onClick={() => setOpen(false)} className="mobile-only">{t('wishlist')}</NavLink>
+        {user
+          ? <><NavLink to="/my-bookings" onClick={() => setOpen(false)} className="mobile-only">{t('myBookings')}</NavLink>
+              <NavLink to="/profile" onClick={() => setOpen(false)} className="mobile-only">{t('profile')}</NavLink></>
+          : <NavLink to="/login" onClick={() => setOpen(false)} className="mobile-only">{t('login')}</NavLink>}
       </nav>
       <div className="langtoggle" role="group" aria-label="Language">
         <button className={lang === 'en' ? 'on' : ''} onClick={() => setLang('en')}>EN</button>
         <button className={lang === 'bn' ? 'on' : ''} onClick={() => setLang('bn')}>বাংলা</button>
       </div>
-      <Link to="/wishlist" className="acct-link" aria-label={t('wishlist')}><Icon n="heart" s={17} />{wish.length > 0 ? ` ${wish.length}` : ''}</Link>
+      <Link to="/wishlist" className="acct-link wish-link" aria-label={t('wishlist')}><Icon n="heart" s={17} />{wish.length > 0 ? ` ${wish.length}` : ''}</Link>
       {user
-        ? <Link to="/profile" className="acct-link">{user.name.split(' ')[0]}</Link>
-        : <Link to="/login" className="acct-link">{t('login')}</Link>}
+        ? <Link to="/profile" className="acct-link user-link">{user.name.split(' ')[0]}</Link>
+        : <Link to="/login" className="acct-link user-link">{t('login')}</Link>}
       <Link to="/tours" className="btn small">{t('bookNow')}</Link>
     </div></header>
   );

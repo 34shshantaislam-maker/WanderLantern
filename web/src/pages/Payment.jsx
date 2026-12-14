@@ -13,7 +13,7 @@ export function PaymentPanel({ booking, onUpdate }) {
   const [txn, setTxn] = useState(''); const [payer, setPayer] = useState(booking.phone || '');
   const [error, setError] = useState(''); const [busy, setBusy] = useState(false);
   const [local, setLocal] = useState(booking);
-  useEffect(() => setLocal(booking), [booking.id, booking.paymentStatus]);
+  useEffect(() => { setLocal(booking); }, [booking.id, booking.paymentStatus]);
   useEffect(() => { api('/api/payments/methods', { auth: false }).then(setMethods).catch(() => setMethods(null)); }, []);
   const selected = methods?.methods.find((m) => m.id === method);
   const submit = async (e) => {

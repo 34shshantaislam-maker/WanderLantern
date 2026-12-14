@@ -99,7 +99,7 @@ export function MyBookings() {
     api('/api/my/bookings').then(setBookings).catch((e) => setError(e.message));
     api('/api/my/waitlist').then(setWaitlist).catch(() => {});
   };
-  useEffect(load, []);
+  useEffect(() => { load(); }, []);
   const replace = (b) => setBookings((list) => list.map((x) => x.id === b.id ? b : x));
   return <main>
     <PageHero badge={t('account')} title={t('myBookings')} sub={t('refundPolicyNote')} />
