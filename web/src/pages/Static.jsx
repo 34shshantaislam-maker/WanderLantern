@@ -1,0 +1,179 @@
+import React, { useState } from 'react';
+import { Link, useParams } from 'react-router-dom';
+import { BLOG, OFFERS, REVIEWS } from '../../../shared/data.js';
+import { Icon, PageHero, Stars } from '../components.jsx';
+import { useLang } from '../i18n.jsx';
+import { SITE } from '../config.js';
+
+async function sendMessage(payload) {
+  try {
+    const r = await fetch(`${SITE.apiUrl}/api/messages`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload) });
+    if (!r.ok) throw new Error('api');
+  } catch {
+    const all = JSON.parse(localStorage.getItem('wl-messages') || '[]'); all.push({ ...payload, at: new Date().toISOString() });
+    localStorage.setItem('wl-messages', JSON.stringify(all));
+  }
+}
+function ContactForm({ kind = 'contact', corporate = false }) {
+  const { lang, t } = useLang();
+  const [f, setF] = useState({ name: '', phone: '', email: '', subject: '', message: '', people: '', date: '', destination: '' });
+  const [done, setDone] = useState(false); const [busy, setBusy] = useState(false);
+  const set = k => e => setF({ ...f, [k]: e.target.value });
+  if (done) return <div className="success"><h3 style={{ marginTop: 0 }}>{lang === 'bn' ? 'ধন্যবাদ! বার্তা পেয়েছি।' : 'Thank you! Message received.'}</h3>
+    <p>{lang === 'bn' ? 'আমাদের টিম শীঘ্রই ফোন/ইমেইলে যোগাযোগ করবে।' : 'Our team will contact you shortly by phone/email.'}</p></div>;
+  return <form className="panel" onSubmit={async e => { e.preventDefault(); setBusy(true);
+      await sendMessage({ kind, name: f.name, phone: f.phone, email: f.email, subject: f.subject || kind,
+        message: f.message, meta: corporate ? { people: f.people, date: f.date, destination: f.destination } : {} });
+      setBusy(false); setDone(true); }}>
+    <div className="form-grid">
+      <div className="field"><label>{t('name')}</label><input required value={f.name} onChange={set('name')} /></div>
+      <div className="field"><label>{t('phone')}</label><input required value={f.phone} onChange={set('phone')} placeholder="01XXXXXXXXX" /></div>
+      <div className="field"><label>{t('email')}</label><input type="email" value={f.email} onChange={set('email')} /></div>
+      {corporate ? <>
+        <div className="field"><label>{lang === 'bn' ? 'কোম্পানি / গ্রুপের আকার' : 'Company / group size'}</label><input required value={f.people} onChange={set('people')} placeholder="e.g. 40 people" /></div>
+        <div className="field"><label>{t('destination')}</label><input value={f.destination} onChange={set('destination')} placeholder="Cox's Bazar / Sajek / any" /></div>
+        <div className="field"><label>{t('date')}</label><input type="date" value={f.date} onChange={set('date')} /></div>
+      </> : <div className="field"><label>{t('subject')}</label><input value={f.subject} onChange={set('subject')} /></div>}
+      <div className="field full"><label>{t('message')}</label><textarea required rows="5" value={f.message} onChange={set('message')}
+        placeholder={corporate ? (lang === 'bn' ? 'কর্পোরেট ট্যুরের বিস্তারিত লিখুন…' : 'Tell us about your corporate tour…') : ''} /></div>
+    </div>
+    <button className="btn" disabled={busy} style={{ marginTop: 18 }}>{busy ? '…' : t('send')}</button>
+  </form>;
+}
+const ContactCards = () => {
+  const { t } = useLang();
+  return <div className="grid c3" style={{ marginBottom: 26 }}>
+    {[['phone', t('callUs'), SITE.phone, SITE.phoneHref], ['mail', t('email'), SITE.email, `mailto:${SITE.email}`], ['pin', t('contact'), SITE.address, null]].map(([icon, h, v, href]) => (
+      <div key={h} className="type-tile"><div className="ic"><Icon n={icon} s={26} /></div><h3>{h}</h3>
+        <p>{href ? <a href={href} style={{ fontWeight: 700, color: 'var(--green)' }}>{v}</a> : v}</p></div>
+    ))}</div>;
+};
+
+export function About() {
+  const { lang, t } = useLang();
+  return <main><PageHero badge="WanderLantern" title={t('about')} sub={t('heroSub')} />
+    <section className="block"><div className="wrap">
+      <div className="prose">
+        {lang === 'bn' ? <>
+          <p>WanderLantern বাংলাদেশের ভ্রমণকারীদের জন্য তৈরি — ২৫টি বিখ্যাত স্পটে ৭৫টি প্যাকেজ, বাজেট থেকে লাক্সারি। আমাদের প্রতিশ্রুতি একটাই: <b>সেরা দামে সহজে ট্যুর বুক করুন।</b></p>
+          <h2>আমরা কীভাবে কাজ করি</h2>
+          <p>প্রতিটি প্যাকেজে নির্দিষ্ট তারিখ, আসন সংখ্যা, ভ্রমণসূচি আর পরিষ্কার দাম দেওয়া থাকে। বুকিংয়ে মাত্র ২০% অগ্রিম, বাকি ৮০% ট্যুরের দিনে নগদ — কোনো লুকানো চার্জ নেই।</p>
+          <h2>আমাদের ট্যুর</h2>
+          <p>গ্রুপ, প্রাইভেট, ফ্যামিলি, হানিমুন ও কর্পোরেট — সব ধরনের ট্যুর। কর্পোরেট কাস্টম ট্যুরের জন্য আলাদা অনুরোধ ফর্ম আছে।</p>
+        </> : <>
+          <p>WanderLantern is built for Bangladesh travellers — 75 packages across 25 famous spots, from budget to luxury. Our promise is simple: <b>book tours easily at best price.</b></p>
+          <h2>How we work</h2>
+          <p>Every package shows fixed departure dates, live seat counts, a day-by-day itinerary and a clear price. You pay only 20% advance to book; the remaining 80% is cash on tour day. No hidden charges.</p>
+          <h2>Our tours</h2>
+          <p>Group, private, family, honeymoon and corporate tours for every plan and budget. Corporate teams can request a fully custom tour.</p>
+        </>}
+      </div>
+      <div className="grid c3" style={{ marginTop: 36 }}>{REVIEWS.slice(3).map(r => (
+        <article key={r.name} className="review"><Stars r={r.rating} /><p>“{r.text}”</p>
+          <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}><div className="avatar">{r.name[0]}</div>
+            <div><b>{r.name}</b><div className="meta">{r.place} · {r.tour}</div></div></div></article>))}
+      </div>
+    </div></section></main>;
+}
+export function Contact() {
+  const { t } = useLang();
+  return <main><PageHero title={t('contact')} sub={`${SITE.phone} · ${SITE.email} · ${SITE.address}`} />
+    <section className="block"><div className="wrap"><ContactCards /><ContactForm /></div></section></main>;
+}
+export function Corporate() {
+  const { lang, t } = useLang();
+  return <main><PageHero badge={t('corporateT')} title={lang === 'bn' ? 'কর্পোরেট কাস্টম ট্যুর' : 'Corporate Custom Tours'}
+    sub={lang === 'bn' ? 'অফিস ট্যুর, টিম আউটিং ও রিট্রিট — আপনার টিমের জন্য কাস্টম প্ল্যান ও কোটেশন।' : 'Office tours, team outings and retreats — custom plan and quotation for your team.'} />
+    <section className="block"><div className="wrap"><ContactCards /><ContactForm kind="corporate" corporate /></div></section></main>;
+}
+export function Offers() {
+  const { lang, t } = useLang();
+  const [copied, setCopied] = useState('');
+  return <main><PageHero badge={t('offers')} title={t('deals')} sub={t('dealsSub')} />
+    <section className="block"><div className="wrap">
+      <div className="grid c3">{OFFERS.map(o => (
+        <article key={o.id} className="card"><div className="body">
+          <span className="badge amber"><Icon n="tag" s={14} /> {o.code}</span>
+          <h3>{lang === 'bn' ? o.titleBn : o.title}</h3>
+          <p style={{ color: 'var(--muted)', lineHeight: 1.65 }}>{o.desc}</p>
+          <button className="btn small ghost" onClick={() => { navigator.clipboard?.writeText(o.code); setCopied(o.code); }}>
+            {copied === o.code ? (lang === 'bn' ? 'কপি হয়েছে' : 'Copied') : (lang === 'bn' ? 'কোড কপি করুন' : 'Copy code')}</button>{' '}
+          <Link className="btn small" to="/tours">{t('bookNow')}</Link>
+        </div></article>))}
+      </div>
+      <div className="notice" style={{ marginTop: 26 }}>{lang === 'bn'
+        ? 'অফার কোড বুকিং নিশ্চিত করার সময় টিম যাচাই করে প্রয়োগ করবে। অনলাইন পেমেন্ট গেটওয়ে চালু হলে কোড সরাসরি চেকআউটে কাজ করবে।'
+        : 'Offer codes are verified and applied by our team when confirming your booking. Once the online payment gateway is active, codes will apply directly at checkout.'}</div>
+    </div></section></main>;
+}
+const FAQS = [
+  ['How do I book a tour?', 'Choose a package, pick a departure date and seats, and submit the booking form. Pay 20% advance to confirm; the remaining 80% is cash on tour day.'],
+  ['How can I pay the 20% advance?', 'bKash, Nagad, Rocket, card and bank are supported. Online gateway activation is pending, so our team currently confirms advance payment by phone/email — no payment is taken on the website yet.'],
+  ['What is the cancellation policy?', 'Cancel before 5 days of the tour and 50% of your advance is refunded. Inside 5 days there is no refund and no date change.'],
+  ['Are tours fixed-date or any date?', 'Group packages run on fixed departure dates with live seat counts. Private, honeymoon and corporate tours can be arranged on your preferred dates — contact us.'],
+  ['What is included in the price?', 'It depends on tier: Budget covers shared transport, budget stay, guide, tickets and breakfast. Standard adds AC transport, 3-star hotel and lunch. Luxury includes private transport, resort stay and all meals. Each tour page lists exact inclusions.'],
+  ['Do you arrange corporate tours?', 'Yes — corporate custom tours are our specialty. Send the corporate form with team size, destination and date for a custom quotation.'],
+];
+export function Faq() {
+  const { t } = useLang(); const [open, setOpen] = useState(0);
+  return <main><PageHero title={t('faq')} />
+    <section className="block"><div className="wrap" style={{ maxWidth: 860 }}>
+      {FAQS.map(([q, a], i) => <div key={q} className="faq-item">
+        <button onClick={() => setOpen(open === i ? -1 : i)}>{q}<span>{open === i ? '−' : '+'}</span></button>
+        {open === i && <div className="ans">{a}</div>}</div>)}
+      <p style={{ marginTop: 24 }}><Link className="btn" to="/contact">{t('contact')}</Link></p>
+    </div></section></main>;
+}
+function Legal({ title, sections }) {
+  return <main><PageHero title={title} sub="WanderLantern · Dhaka, Bangladesh" />
+    <section className="block"><div className="wrap"><div className="prose">
+      {sections.map(([h, p]) => <React.Fragment key={h}><h2>{h}</h2><p>{p}</p></React.Fragment>)}
+      <p>Questions: <a href={SITE.phoneHref} style={{ color: 'var(--green)', fontWeight: 700 }}>{SITE.phone}</a> · <a href={`mailto:${SITE.email}`} style={{ color: 'var(--green)', fontWeight: 700 }}>{SITE.email}</a></p>
+    </div></div></section></main>;
+}
+export const Terms = () => { const { t } = useLang(); return <Legal title={t('terms')} sections={[
+  ['Booking', 'A booking is confirmed only after the 20% advance is received and our team confirms by phone/email. Seat availability is shown live but is not guaranteed until confirmation.'],
+  ['Payment', '20% advance online (bKash, Nagad, Rocket, card, bank); remaining 80% in cash on tour day before departure. Prices are per person in BDT unless stated otherwise.'],
+  ['Cancellation', 'Cancel before 5 days of the tour: 50% of advance refunded. Cancel inside 5 days: no refund and no date change.'],
+  ['Tour changes', 'Weather, river conditions or safety issues may change itinerary order or timing. Equivalent alternatives will be offered where possible.'],
+  ['Traveller responsibility', 'Carry valid ID, arrive at the meeting point on time, and follow guide instructions for safety, especially on boats and hill roads.'],
+]} />; };
+export const Privacy = () => { const { t } = useLang(); return <Legal title={t('privacy')} sections={[
+  ['What we collect', 'Name, phone, email and booking details you submit through booking, contact and corporate forms. Language and wishlist preferences are stored on your device.'],
+  ['How we use it', 'To confirm bookings, contact you about your tour, send email confirmations/reminders and improve our service. We do not sell your data.'],
+  ['Sharing', 'Only with hotels, transport and guides needed to run your tour, and payment providers when you pay.'],
+  ['Your rights', 'You may request correction or deletion of your data anytime by emailing us.'],
+]} />; };
+export const Refund = () => { const { t } = useLang(); return <Legal title={t('refund')} sections={[
+  ['Advance refund', 'Cancel before 5 days of the tour date: 50% of the 20% advance is refunded to the original payment method within 7 working days.'],
+  ['Inside 5 days', 'Cancellations inside 5 days of the tour receive no refund and no date change, as hotels, transport and guides are already paid.'],
+  ['Tour cancelled by us', 'If WanderLantern cancels a tour, you may choose a full advance refund or a free transfer to another date/package of equal value.'],
+]} />; };
+
+export function BlogIndex() {
+  const { lang, t } = useLang();
+  return <main><PageHero badge={t('blog')} title={t('fromBlog')} />
+    <section className="block"><div className="wrap"><div className="grid c3">
+      {BLOG.map(b => <article key={b.id} className="card"><div className="body">
+        <span className="badge sky">{b.cat}</span> <span className="meta">{b.mins} min</span>
+        <h3><Link to={`/blog/${b.id}`}>{lang === 'bn' ? b.titleBn : b.title}</Link></h3>
+        <p style={{ color: 'var(--muted)', lineHeight: 1.65 }}>{b.excerpt}</p>
+        <Link to={`/blog/${b.id}`} style={{ color: 'var(--green)', fontWeight: 700 }}>{t('readMore')} →</Link>
+      </div></article>)}
+    </div></div></section></main>;
+}
+export function BlogPost() {
+  const { id } = useParams(); const { lang, t } = useLang();
+  const post = BLOG.find(b => b.id === id);
+  if (!post) return <main className="wrap" style={{ padding: '90px 0', textAlign: 'center' }}><h1>404</h1><Link className="btn" to="/blog">{t('blog')}</Link></main>;
+  const others = BLOG.filter(b => b.id !== id).slice(0, 3);
+  return <main><PageHero badge={`${post.cat} · ${post.mins} min`} title={lang === 'bn' ? post.titleBn : post.title} sub={post.excerpt} />
+    <section className="block"><div className="wrap">
+      <div className="prose">{post.body.map((p, i) => <p key={i}>{p}</p>)}
+        <p style={{ marginTop: 30 }}><Link className="btn" to="/tours">{t('bookNow')}</Link></p></div>
+      <div className="sec-head" style={{ marginTop: 56 }}><div><h2>{t('fromBlog')}</h2></div></div>
+      <div className="grid c3">{others.map(b => <article key={b.id} className="card"><div className="body">
+        <span className="badge sky">{b.cat}</span><h3><Link to={`/blog/${b.id}`}>{lang === 'bn' ? b.titleBn : b.title}</Link></h3>
+        <p style={{ color: 'var(--muted)', lineHeight: 1.65 }}>{b.excerpt}</p></div></article>)}</div>
+    </div></section></main>;
+}
