@@ -23,3 +23,9 @@ Cancel before 5 days: 50% of advance refunded. Inside 5 days: no refund, no date
 
 ## Contact
 Phone: 01617105850 · Email: 34sh.shantaislam@gmail.com · Dhaka, Bangladesh
+
+## Wave 1 status
+Public website complete: homepage, tours with all filters, 25 spot pages, 75 tour pages,
+booking request form with 20% advance summary, offers, corporate, blog (6 posts),
+about/contact/FAQ/terms/privacy/refund, English + Bangla switcher, wishlist.
+Payment gateway, accounts, admin, live chat and mobile app are Wave 2+.

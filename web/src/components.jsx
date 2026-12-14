@@ -123,7 +123,6 @@ export function ScenicArt({ type = 'hill', seed = 1, title = '' }) {
         <g fill={c3}>{[36, 86, 322, 362].map((x, i) => (<g key={x}><rect x={x} y={128 - i * 6} width="7" height="52" fill="#7c4a21" /><circle cx={x + 3} cy={112 - i * 6} r={26 - i * 2} /></g>))}</g>
         {type === 'haor' && <g><path d="M168 214 l64 0 l-12 16 l-40 0Z" fill="#92400e" /><rect x="196" y="188" width="5" height="28" fill="#7c4a21" /><path d="M201 188 l26 22 l-26 0Z" fill="#fff7e8" /></g>}
       </>)}
-      <g className="glow"><rect x="184" y="196" width="32" height="6" rx="3" fill="#073b2a" /><path d="M188 202 h24 l3 30 a4 4 0 0 1 -4 4 h-22 a4 4 0 0 1 -4 -4Z" fill="#ffb703" /><circle cx="200" cy="219" r="6" fill="#fff3c4" /></g>
     </svg>
   );
 }

@@ -20,11 +20,11 @@ function HeroArt() {
       <path d="M0 560 L200 420 L420 540 L660 400 L900 550 L1140 430 L1440 540 L1440 640 L0 640Z" fill="#052e20" opacity=".85"/>
       <g fill="#fff" opacity=".8">{[[180,90],[420,60],[640,130],[960,70],[1330,110],[760,180]].map(([x,y],i)=><circle key={i} cx={x} cy={y} r={i%2?2:3}/>)}</g>
       <g className="glow">
-        <path d="M1052 392 v26" stroke="#ffdf8e" strokeWidth="4" strokeLinecap="round"/>
-        <rect x="1028" y="418" width="48" height="12" rx="6" fill="#073b2a"/>
-        <path d="M1034 430 h36 l6 62 a8 8 0 0 1 -8 9 h-32 a8 8 0 0 1 -8 -9Z" fill="#ffb703"/>
-        <circle cx="1052" cy="466" r="13" fill="#fff3c4"/>
-        <rect x="1038" y="503" width="28" height="9" rx="4" fill="#073b2a"/>
+        <path d="M1242 392 v26" stroke="#ffdf8e" strokeWidth="4" strokeLinecap="round"/>
+        <rect x="1218" y="418" width="48" height="12" rx="6" fill="#073b2a"/>
+        <path d="M1224 430 h36 l6 62 a8 8 0 0 1 -8 9 h-32 a8 8 0 0 1 -8 -9Z" fill="#ffb703"/>
+        <circle cx="1242" cy="466" r="13" fill="#fff3c4"/>
+        <rect x="1228" y="503" width="28" height="9" rx="4" fill="#073b2a"/>
       </g>
     </svg>
   );
