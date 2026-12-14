@@ -227,6 +227,31 @@ export function SpotCard({ spot }) {
   );
 }
 
+/* Live catalog overlay: admin price/discount/active edits from the API,
+   merged over seed data. Falls back to seed when the API is unreachable. */
+let liveCache = null;
+export function useLiveCatalog() {
+  const [live, setLive] = useState(liveCache);
+  useEffect(() => {
+    if (liveCache) return;
+    Promise.all([
+      fetch(`${SITE.apiUrl}/api/tours`).then((r) => r.json()),
+      fetch(`${SITE.apiUrl}/api/spots`).then((r) => r.json()),
+    ]).then(([tours, spots]) => {
+      liveCache = { tours: Object.fromEntries(tours.map((p) => [p.id, p])),
+        spots: Object.fromEntries(spots.map((s) => [s.id, s])), loaded: true };
+      setLive(liveCache);
+    }).catch(() => {});
+  }, []);
+  const pkg = (p) => {
+    if (!live?.loaded) return p;
+    const l = live.tours[p.id];
+    return l ? { ...p, price: l.price, discount: l.discount } : { ...p, inactive: true };
+  };
+  const spotLive = (id) => !live?.loaded || Boolean(live.spots[id]);
+  return { pkg, spotLive, loaded: Boolean(live?.loaded) };
+}
+
 export const PageHero = ({ title, sub, badge }) => (
   <div className="page-hero"><div className="wrap reveal">{badge && <span className="badge">{badge}</span>}<h1>{title}</h1>{sub && <p>{sub}</p>}</div></div>
 );

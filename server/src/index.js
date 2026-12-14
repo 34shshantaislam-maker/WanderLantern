@@ -4,7 +4,7 @@ import mongoose from 'mongoose';
 import { SPOTS, PACKAGES, BLOG, REVIEWS, OFFERS, spotById, pkgById } from '../../shared/data.js';
 import * as models from './models.js';
 import { state, insert, update, remove, find, filter, genId, nowIso, setDbReady, isDbReady, loadFromMongo, seatsLeft, adjustSeats, setSeats, availability } from './store.js';
-import { COUPONS, couponCheck, priceBooking, refundFor } from './pricing.js';
+import { COUPONS, OFFER_KINDS, couponCheck, priceBooking, refundFor } from './pricing.js';
 import { queueEmail, queueReminders, emailsForBooking, smtpConfigured } from './mailer.js';
 import { hashPassword, verifyPassword, signToken, revokeToken, publicUser, roleForEmail, authRequired, authOptional, adminRequired, requireRoles, staffRequired, STAFF_ROLES, isEmail, isPhone } from './auth.js';
 
@@ -17,6 +17,7 @@ if (process.env.MONGODB_URI) {
     .then(async () => {
       setDbReady({ users: models.User, bookings: models.Booking, messages: models.Message, payments: models.Payment, waitlist: models.Waitlist, reviews: models.Review, emails: models.Email, corporateRequests: models.CorporateRequest, tourEdits: models.TourEdit, spotEdits: models.SpotEdit, coupons: models.Coupon, chatThreads: models.ChatThread, chatMessages: models.ChatMessage, blogPosts: models.BlogPost });
       await loadFromMongo();
+      seedCoupons(); seedBlog();
       console.log('MongoDB connected');
     })
     .catch((e) => console.warn('MongoDB unavailable, using seed/memory fallback:', e.message));
@@ -42,6 +43,18 @@ export function effectiveSpot(sp) {
 export const livePkg = (id) => { const p = effectivePkg(pkgById(id)); return p && p.active && effectiveSpot(spotById(p.spotId)).active ? p : null; };
 export const liveSpot = (id) => { const sp = effectiveSpot(spotById(id)); return sp && sp.active ? sp : null; };
 
+export function seedCoupons() {
+  for (const [code, c] of Object.entries(COUPONS)) {
+    if (!find('coupons', (x) => x.code === code)) {
+      insert('coupons', { id: `CPN-${code}`, code, percent: c.percent, label: c.label, labelBn: '',
+        kind: c.kind, active: true, expiresAt: '', usageLimit: 0, usedCount: 0,
+        minPeople: c.minPeople || 0, minDaysBefore: c.minDaysBefore || 0, maxDiscount: 0, createdAt: nowIso() });
+    }
+  }
+}
+seedCoupons();
+function seedBlog() { /* replaced by content section */ }
+
 app.get('/api/health', (req, res) => res.json({ ok: true, service: 'wanderlantern-api', db: isDbReady() ? 'mongodb' : 'seed-fallback', spots: SPOTS.length, packages: PACKAGES.length }));
 app.get('/api/spots', (req, res) => res.json(SPOTS.map(effectiveSpot).filter((x) => x.active)));
 app.get('/api/spots/:id', (req, res) => { const s = liveSpot(req.params.id); return s ? res.json({ ...s, packages: PACKAGES.filter(p => p.spotId === s.id).map(effectivePkg).filter(p => p.active) }) : res.status(404).json({ error: 'Spot not found' }); });
@@ -64,14 +77,27 @@ app.post('/api/coupons/validate', (req, res) => {
   const { code, tourId, date, people } = req.body || {};
   const pkg = livePkg(tourId);
   if (!pkg || !date || !people) return res.status(400).json({ error: 'code, tourId, date and people are required' });
-  const check = couponCheck(code, { date, people: +people });
+  const check = couponCheck(code, { date, people: +people }, state.coupons);
   if (!check.ok) return res.status(400).json({ error: check.error });
-  res.json({ ok: true, code: check.code, percent: check.percent, label: check.label, ...priceBooking(pkg, +people, check.percent) });
+  res.json({ ok: true, code: check.code, percent: check.percent, label: check.label, kind: check.kind,
+    ...priceBooking(pkg, +people, check.percent, check.maxDiscount) });
 });
 app.get('/api/blog', (req, res) => res.json(BLOG));
 app.get('/api/blog/:id', (req, res) => { const b = BLOG.find(x => x.id === req.params.id); return b ? res.json(b) : res.status(404).json({ error: 'Post not found' }); });
 app.get('/api/reviews', (req, res) => res.json(REVIEWS));
-app.get('/api/offers', (req, res) => res.json(OFFERS));
+app.get('/api/offers', (req, res) => {
+  const kindTitle = { coupon: 'Coupon codes', seasonal: 'Seasonal offers', 'early-bird': 'Early bird', group: 'Group discount', referral: 'Referral reward' };
+  const kindTitleBn = { coupon: 'কুপন কোড', seasonal: 'সিজনাল অফার', 'early-bird': 'আর্লি বার্ড', group: 'গ্রুপ ডিসকাউন্ট', referral: 'রেফারেল রিওয়ার্ড' };
+  res.json(state.coupons.filter((c) => c.active !== false).map((c) => {
+    const seed = OFFERS.find((o) => o.code === c.code);
+    const cond = [c.minPeople ? `${c.minPeople}+ people` : '', c.minDaysBefore ? `book ${c.minDaysBefore}+ days ahead` : '',
+      c.expiresAt ? `until ${c.expiresAt}` : '', c.maxDiscount ? `up to ৳${c.maxDiscount} off` : ''].filter(Boolean).join(' · ');
+    return { id: c.id, code: c.code, kind: c.kind, percent: c.percent,
+      title: seed?.title || kindTitle[c.kind] || c.label, titleBn: seed?.titleBn || kindTitleBn[c.kind] || c.label,
+      desc: `${c.label} with code ${c.code}.${cond ? ` Conditions: ${cond}.` : ''}`,
+      minPeople: c.minPeople || 0, minDaysBefore: c.minDaysBefore || 0, expiresAt: c.expiresAt || '' };
+  }));
+});
 
 // ---------- Auth: email + password, Google/Facebook config-ready ----------
 app.get('/api/auth/providers', (req, res) => res.json({
@@ -175,14 +201,15 @@ app.post('/api/bookings', authOptional, async (req, res) => {
   if (!dep) return res.status(400).json({ error: 'Invalid departure date' });
   const left = seatsLeft(tourId, date) ?? dep.seatsLeft;
   if (people > left) return res.status(409).json({ error: left === 0 ? 'This date is fully booked. Join the waitlist.' : `Only ${left} seats left on this date`, seatsLeft: left, waitlistAvailable: true });
-  const coupon = couponCheck(couponCode, { date, people });
+  const coupon = couponCheck(couponCode, { date, people }, state.coupons);
   if (!coupon.ok) return res.status(400).json({ error: coupon.error });
-  const price = priceBooking(pkg, people, coupon.percent);
+  const price = priceBooking(pkg, people, coupon.percent, coupon.maxDiscount);
   const booking = insert('bookings', {
     id: genId('WL'), userId: req.user?.id || '', tourId, tourName: pkg.name, date, people,
     name, phone, email, ...price, couponCode: coupon.code || '',
     status: 'requested', paymentStatus: 'unpaid', lang: req.body?.lang === 'bn' ? 'bn' : 'en', createdAt: nowIso(),
   });
+  if (coupon.coupon) { coupon.coupon.usedCount = (coupon.coupon.usedCount || 0) + 1; update('coupons', coupon.coupon); }
   const seatsLeftAfter = adjustSeats(tourId, date, -people);
   const emailResult = await queueEmail({ to: booking.email, lang: booking.lang, template: 'booking_confirmation', data: booking, bookingId: booking.id });
   res.status(201).json({ ok: true, booking, seatsLeft: seatsLeftAfter, email: emailResult,
@@ -623,6 +650,57 @@ app.get('/api/admin/my-tours', requireRoles('guide'), (req, res) => {
       .filter((b) => b.guideId === req.user.id || myTourIds.has(b.tourId))
       .sort((a, b) => a.date.localeCompare(b.date)).map(bookingView),
   });
+});
+
+
+// ---------- Offers engine: coupon CRUD + rule config ----------
+function couponInput(body, existing = {}) {
+  const code = String(body.code ?? existing.code ?? '').trim().toUpperCase();
+  if (!/^[A-Z0-9_-]{3,24}$/.test(code)) return { error: 'Code must be 3-24 letters/numbers' };
+  const percent = Number(body.percent ?? existing.percent);
+  if (!Number.isFinite(percent) || percent < 1 || percent > 90) return { error: 'Percent must be 1-90' };
+  const kind = String(body.kind ?? existing.kind ?? 'coupon');
+  if (!OFFER_KINDS.includes(kind)) return { error: `kind must be one of ${OFFER_KINDS.join(', ')}` };
+  const num = (v, d) => (v === undefined || v === '' || v === null ? d : Number(v));
+  const out = { code, percent, kind,
+    label: String(body.label ?? existing.label ?? `${percent}% off`).trim() || `${percent}% off`,
+    labelBn: String(body.labelBn ?? existing.labelBn ?? ''),
+    active: body.active !== undefined ? Boolean(body.active) : existing.active !== false,
+    expiresAt: String(body.expiresAt ?? existing.expiresAt ?? ''),
+    usageLimit: num(body.usageLimit, existing.usageLimit || 0),
+    minPeople: num(body.minPeople, existing.minPeople || 0),
+    minDaysBefore: num(body.minDaysBefore, existing.minDaysBefore || 0),
+    maxDiscount: num(body.maxDiscount, existing.maxDiscount || 0) };
+  if (out.expiresAt && Number.isNaN(Date.parse(out.expiresAt))) return { error: 'Invalid expiry date' };
+  for (const k of ['usageLimit', 'minPeople', 'minDaysBefore', 'maxDiscount']) {
+    if (!Number.isFinite(out[k]) || out[k] < 0) return { error: `${k} must be 0 or more (0 = no limit)` };
+    out[k] = Math.floor(out[k]);
+  }
+  return { value: out };
+}
+app.get('/api/admin/coupons', requireRoles('admin', 'manager'), (req, res) => res.json(state.coupons));
+app.post('/api/admin/coupons', requireRoles('admin', 'manager'), (req, res) => {
+  const { value, error } = couponInput(req.body || {});
+  if (error) return res.status(400).json({ error });
+  if (find('coupons', (c) => c.code === value.code)) return res.status(409).json({ error: `Coupon ${value.code} already exists` });
+  const coupon = insert('coupons', { id: genId('CPN'), ...value, usedCount: 0, createdAt: nowIso() });
+  res.status(201).json({ ok: true, coupon });
+});
+app.patch('/api/admin/coupons/:id', requireRoles('admin', 'manager'), (req, res) => {
+  const coupon = find('coupons', (c) => c.id === req.params.id);
+  if (!coupon) return res.status(404).json({ error: 'Coupon not found' });
+  const { value, error } = couponInput(req.body || {}, coupon);
+  if (error) return res.status(400).json({ error });
+  if (value.code !== coupon.code && find('coupons', (c) => c.code === value.code)) {
+    return res.status(409).json({ error: `Coupon ${value.code} already exists` });
+  }
+  Object.assign(coupon, value); update('coupons', coupon);
+  res.json({ ok: true, coupon });
+});
+app.delete('/api/admin/coupons/:id', requireRoles('admin', 'manager'), (req, res) => {
+  if (!find('coupons', (c) => c.id === req.params.id)) return res.status(404).json({ error: 'Coupon not found' });
+  remove('coupons', req.params.id);
+  res.json({ ok: true });
 });
 
 

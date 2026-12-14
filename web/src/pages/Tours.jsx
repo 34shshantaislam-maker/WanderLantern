@@ -1,15 +1,16 @@
 import React, { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { SPOTS, PACKAGES, spotById } from '../../../shared/data.js';
-import { TourCard, SpotCard, PageHero, useWishlist } from '../components.jsx';
+import { TourCard, SpotCard, PageHero, useWishlist, useLiveCatalog } from '../components.jsx';
 import { useLang } from '../i18n.jsx';
 import { fmtBDT } from '../config.js';
 
 export function Destinations() {
   const { t } = useLang();
+  const live = useLiveCatalog();
   return <main><PageHero badge="25" title={t('topDestinations')} sub={t('topDestSub')} />
     <section className="block"><div className="wrap"><div className="grid c5">
-      {SPOTS.map(s => <SpotCard key={s.id} spot={s} />)}
+      {SPOTS.filter(s => live.spotLive(s.id)).map(s => <SpotCard key={s.id} spot={s} />)}
     </div></div></section></main>;
 }
 
@@ -29,9 +30,10 @@ export default function Tours() {
   const [spotType, setSpotType] = useState('');
   const [sort, setSort] = useState('popular');
   const [wishOnly, setWishOnly] = useState(false);
+  const live = useLiveCatalog();
 
   const list = useMemo(() => {
-    let l = PACKAGES.filter(p => {
+    let l = PACKAGES.map(p => live.pkg(p)).filter(p => !p.inactive).filter(p => {
       const s = spotById(p.spotId);
       const price = p.price * (1 - p.discount / 100);
       if (q && !(p.name + p.nameBn + s.name + s.nameBn).toLowerCase().includes(q.toLowerCase())) return false;
@@ -54,7 +56,7 @@ export default function Tours() {
     else if (sort === 'duration') l.sort((a, b) => a.days - b.days);
     else l.sort((a, b) => b.reviews - a.reviews);
     return l;
-  }, [q, spot, date, people, maxPrice, days, type, tier, minRating, spotType, sort, wishOnly, wish]);
+  }, [q, spot, date, people, maxPrice, days, type, tier, minRating, spotType, sort, wishOnly, wish, live.loaded]);
 
   const clear = () => { setQ(''); setSpot(''); setDate(''); setPeople(2); setMaxPrice(40000); setDays(''); setType(''); setTier(''); setMinRating(''); setSpotType(''); setWishOnly(false); };
   const sel = (label, val, set, opts) => (

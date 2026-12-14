@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useParams, useNavigate } from 'react-router-dom';
 import { PACKAGES, spotById, pkgById } from '../../../shared/data.js';
-import { Icon, ScenicArt, SpotImage, TourCard, PageHero, Stars, useWishlist } from '../components.jsx';
+import { Icon, ScenicArt, SpotImage, TourCard, PageHero, Stars, useWishlist, useLiveCatalog } from '../components.jsx';
 import { useLang } from '../i18n.jsx';
 import { SITE, fmtBDT } from '../config.js';
 import { api, useAuth } from '../auth.jsx';
@@ -53,8 +53,9 @@ export function SpotPage() {
   const { id } = useParams(); const { lang, t } = useLang();
   const [wish, toggleWish] = useWishlist();
   const spot = spotById(id);
-  if (!spot) return <main className="wrap" style={{ padding: '90px 0', textAlign: 'center' }}><h1>404</h1><Link className="btn" to="/destinations">{t('destinations')}</Link></main>;
-  const pkgs = PACKAGES.filter(p => p.spotId === spot.id);
+  const live = useLiveCatalog();
+  if (!spot || !live.spotLive(spot.id)) return <main className="wrap" style={{ padding: '90px 0', textAlign: 'center' }}><h1>404</h1><Link className="btn" to="/destinations">{t('destinations')}</Link></main>;
+  const pkgs = PACKAGES.filter(p => p.spotId === spot.id).map(p => live.pkg(p)).filter(p => !p.inactive);
   return <main>
     <PageHero badge={`${spot.region} · ★ ${spot.rating}`} title={lang === 'bn' ? spot.nameBn : spot.name} sub={lang === 'bn' ? spot.descBn : spot.desc} />
     <section className="block" style={{ paddingTop: 36 }}><div className="wrap">
@@ -75,11 +76,13 @@ export function TourPage() {
   const { id } = useParams(); const { lang, t } = useLang();
   const [wish, toggleWish] = useWishlist();
   const [thumb, setThumb] = useState(0);
-  const pkg = pkgById(id);
-  if (!pkg) return <main className="wrap" style={{ padding: '90px 0', textAlign: 'center' }}><h1>404</h1><Link className="btn" to="/tours">{t('tours')}</Link></main>;
+  const live = useLiveCatalog();
+  const basePkg = pkgById(id);
+  const pkg = basePkg ? live.pkg(basePkg) : null;
+  if (!pkg || pkg.inactive) return <main className="wrap" style={{ padding: '90px 0', textAlign: 'center' }}><h1>404</h1><Link className="btn" to="/tours">{t('tours')}</Link></main>;
   const spot = spotById(pkg.spotId);
   const unit = pkg.price * (1 - pkg.discount / 100);
-  const related = PACKAGES.filter(p => p.spotId !== spot.id && (p.type === pkg.type || p.tier === pkg.tier)).slice(0, 3);
+  const related = PACKAGES.filter(p => p.spotId !== spot.id && (p.type === pkg.type || p.tier === pkg.tier)).map(p => live.pkg(p)).filter(p => !p.inactive).slice(0, 3);
   const artTypes = [spot.type, 'hill', 'sea', 'forest'];
   return <main>
     <PageHero badge={`${t(pkg.tier)} · ${t(pkg.type === 'corporate' ? 'corporateT' : pkg.type)}`}
@@ -131,7 +134,9 @@ export function TourPage() {
 
 export function BookingPage() {
   const { id } = useParams(); const { lang, t } = useLang(); const { user } = useAuth();
-  const pkg = pkgById(id);
+  const catalog = useLiveCatalog();
+  const basePkg = pkgById(id);
+  const pkg = basePkg ? catalog.pkg(basePkg) : null;
   const [date, setDate] = useState(pkg?.departures[0]?.date || '');
   const [people, setPeople] = useState(2);
   const [form, setForm] = useState({ name: '', phone: '', email: '' });
@@ -146,12 +151,12 @@ export function BookingPage() {
       .then((d) => { setDepartures(d.departures); setLive(true); })
       .catch(() => setLive(false));
   }, [pkg?.id]);
-  if (!pkg) return <main className="wrap" style={{ padding: '90px 0', textAlign: 'center' }}><h1>404</h1><Link className="btn" to="/tours">{t('tours')}</Link></main>;
+  if (!pkg || pkg.inactive) return <main className="wrap" style={{ padding: '90px 0', textAlign: 'center' }}><h1>404</h1><Link className="btn" to="/tours">{t('tours')}</Link></main>;
   const spot = spotById(pkg.spotId);
   const dep = departures.find(d => d.date === date);
   const unit = Math.round(pkg.price * (1 - pkg.discount / 100));
   const subtotal = unit * people;
-  const couponDiscount = applied ? Math.round(subtotal * applied.percent / 100) : 0;
+  const couponDiscount = applied ? Math.min(applied.couponDiscount ?? Math.round(subtotal * applied.percent / 100), subtotal) : 0;
   const total = subtotal - couponDiscount, advance = Math.round(total * 0.2);
   const notEnough = dep && people > dep.seatsLeft;
   const applyCoupon = async () => {

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { BLOG, OFFERS, REVIEWS } from '../../../shared/data.js';
 import { Icon, PageHero, Stars } from '../components.jsx';
@@ -131,9 +131,14 @@ export function Corporate() {
 export function Offers() {
   const { lang, t } = useLang();
   const [copied, setCopied] = useState('');
+  const [offers, setOffers] = useState(OFFERS);
+  useEffect(() => {
+    fetch(`${SITE.apiUrl}/api/offers`).then((r) => r.json())
+      .then((d) => { if (Array.isArray(d) && d.length) setOffers(d); }).catch(() => {});
+  }, []);
   return <main><PageHero badge={t('offers')} title={t('deals')} sub={t('dealsSub')} />
     <section className="block"><div className="wrap">
-      <div className="grid c3">{OFFERS.map(o => (
+      <div className="grid c3">{offers.map(o => (
         <article key={o.id} className="card"><div className="body">
           <span className="badge amber"><Icon n="tag" s={14} /> {o.code}</span>
           <h3>{lang === 'bn' ? o.titleBn : o.title}</h3>

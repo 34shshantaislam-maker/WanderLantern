@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { SPOTS, PACKAGES, REVIEWS, BLOG, spotById } from '../../../shared/data.js';
-import { Icon, TourCard, SpotCard, Stars, useWishlist } from '../components.jsx';
+import { Icon, TourCard, SpotCard, Stars, useWishlist, useLiveCatalog } from '../components.jsx';
 import { useLang } from '../i18n.jsx';
 import { SITE } from '../config.js';
 
@@ -42,7 +42,8 @@ export default function Home() {
   const [wish, toggleWish] = useWishlist();
   const [dest, setDest] = useState(''); const [date, setDate] = useState(''); const [people, setPeople] = useState(2);
   const [email, setEmail] = useState(''); const [subscribed, setSubscribed] = useState(false);
-  const deals = [...PACKAGES].filter(p => p.discount > 0).sort((a, b) => b.discount - a.discount || b.rating - a.rating).slice(0, 6);
+  const live = useLiveCatalog();
+  const deals = [...PACKAGES].map(p => live.pkg(p)).filter(p => !p.inactive && p.discount > 0).sort((a, b) => b.discount - a.discount || b.rating - a.rating).slice(0, 6);
   const types = [
     ['group', 'users', lang === 'bn' ? 'বন্ধু ও নতুন মানুষের সাথে সাশ্রয়ী গ্রুপ ট্যুর' : 'Affordable fixed-date tours with fellow travellers'],
     ['private', 'compass', lang === 'bn' ? 'নিজের মতো করে প্রাইভেট ভ্রমণ' : 'Your pace, your plan, private guide and car'],
@@ -85,7 +86,7 @@ export default function Home() {
       <section className="block alt"><div className="wrap">
         <div className="sec-head"><div><span className="badge"><Icon n="pin" s={14} /> Bangladesh</span><h2>{t('topDestinations')}</h2><p>{t('topDestSub')}</p></div>
           <Link className="btn ghost" to="/destinations">{t('viewAll')} <Icon n="arrow" s={16} /></Link></div>
-        <div className="grid c5">{SPOTS.slice(0, 10).map(s => <SpotCard key={s.id} spot={s} />)}</div>
+        <div className="grid c5">{SPOTS.filter(s => live.spotLive(s.id)).slice(0, 10).map(s => <SpotCard key={s.id} spot={s} />)}</div>
       </div></section>
 
       <section className="block"><div className="wrap">

@@ -240,15 +240,78 @@ function MyTours() {
   </>;
 }
 
+
+const EMPTY_COUPON = { code: '', percent: 10, kind: 'coupon', label: '', active: true,
+  expiresAt: '', usageLimit: 0, minPeople: 0, minDaysBefore: 0, maxDiscount: 0 };
+function OffersManage() {
+  const [rows, error, reload] = useAdminData('/api/admin/coupons');
+  const [form, setForm] = useState(EMPTY_COUPON);
+  const [editing, setEditing] = useState('');
+  const [msg, setMsg] = useState('');
+  if (error) return <div className="notice">{error}</div>;
+  if (!rows) return <p>Loading…</p>;
+  const num = (v) => (v === '' ? 0 : +v);
+  const submit = async (e) => {
+    e.preventDefault();
+    const body = { ...form, percent: +form.percent, usageLimit: num(form.usageLimit),
+      minPeople: num(form.minPeople), minDaysBefore: num(form.minDaysBefore), maxDiscount: num(form.maxDiscount) };
+    try {
+      if (editing) await api(`/api/admin/coupons/${editing}`, { method: 'PATCH', body });
+      else await api('/api/admin/coupons', { method: 'POST', body });
+      setMsg(editing ? `Offer ${body.code} updated.` : `Offer ${body.code} created — live on the offers page and booking.`);
+      setForm(EMPTY_COUPON); setEditing(''); reload();
+    } catch (err) { setMsg(err.message); }
+  };
+  const field = (label, key, type = 'text', hint = '') => (
+    <div className="field"><label>{label}{hint && ` (${hint})`}</label>
+      <input type={type} value={form[key]} onChange={(e) => setForm({ ...form, [key]: e.target.value })} /></div>);
+  return <>
+    {msg && <div className="success" style={{ marginBottom: 14 }}>{msg}</div>}
+    <div className="panel"><h3>Offers &amp; coupons ({rows.length})</h3>
+      <div className="table-wrap"><table className="tbl"><thead><tr><th>Code</th><th>Type</th><th>Off</th><th>Rules</th><th>Used</th><th>Status</th><th></th></tr></thead>
+        <tbody>{rows.map((c) => <tr key={c.id} className={c.active ? '' : 'row-off'}>
+          <td><b>{c.code}</b><br /><small>{c.label}</small></td><td>{c.kind}</td><td>{c.percent}%</td>
+          <td><small>{[c.minPeople ? `${c.minPeople}+ people` : '', c.minDaysBefore ? `${c.minDaysBefore}+ days ahead` : '',
+            c.expiresAt ? `expires ${c.expiresAt}` : '', c.maxDiscount ? `max ৳${c.maxDiscount}` : ''].filter(Boolean).join(' · ') || 'no conditions'}</small></td>
+          <td>{c.usedCount || 0}{c.usageLimit ? ` / ${c.usageLimit}` : ''}</td>
+          <td><StatusBadge s={c.active ? 'active' : 'inactive'} /></td>
+          <td><span className="row-actions">
+            <button className="btn small ghost" onClick={() => { setEditing(c.id); setForm({ ...EMPTY_COUPON, ...c }); window.scrollTo(0, document.body.scrollHeight); }}>Edit</button>
+            <button className="btn small ghost" onClick={async () => {
+              if (!window.confirm(`Delete offer ${c.code}?`)) return;
+              try { await api(`/api/admin/coupons/${c.id}`, { method: 'DELETE' }); setMsg(`Offer ${c.code} deleted.`); reload(); }
+              catch (err) { setMsg(err.message); } }}>Delete</button></span></td></tr>)}</tbody></table></div></div>
+    <form className="panel" onSubmit={submit}><h3>{editing ? 'Edit offer' : 'New offer'}</h3>
+      <div className="form-grid">
+        {field('Code', 'code')}{field('Percent off', 'percent', 'number')}
+        <div className="field"><label>Type</label><select value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value })}>
+          {['coupon', 'seasonal', 'early-bird', 'group', 'referral'].map((k) => <option key={k}>{k}</option>)}</select></div>
+        {field('Label', 'label')}
+        {field('Expiry date', 'expiresAt', 'date', 'blank = none')}
+        {field('Usage limit', 'usageLimit', 'number', '0 = unlimited')}
+        {field('Min people', 'minPeople', 'number', 'group offers')}
+        {field('Min days before tour', 'minDaysBefore', 'number', 'early bird')}
+        {field('Max discount ৳', 'maxDiscount', 'number', '0 = no cap')}
+        <div className="field"><label>Active</label>
+          <select value={form.active ? 'yes' : 'no'} onChange={(e) => setForm({ ...form, active: e.target.value === 'yes' })}>
+            <option value="yes">Active</option><option value="no">Inactive</option></select></div>
+      </div>
+      <div className="row-actions" style={{ marginTop: 16 }}>
+        <button className="btn" type="submit">{editing ? 'Save offer' : 'Create offer'}</button>
+        {editing && <button className="btn ghost" type="button" onClick={() => { setEditing(''); setForm(EMPTY_COUPON); }}>Cancel edit</button>}
+      </div></form>
+  </>;
+}
+
 export const TABS_BY_ROLE = {
-  admin: ['overview', 'tours', 'bookings', 'payments', 'users', 'staff'],
-  manager: ['overview', 'tours', 'bookings', 'payments', 'users', 'staff'],
+  admin: ['overview', 'tours', 'bookings', 'payments', 'users', 'offers', 'staff'],
+  manager: ['overview', 'tours', 'bookings', 'payments', 'users', 'offers', 'staff'],
   guide: ['my-tours'],
   support: ['bookings'],
 };
 export const TAB_LABELS = {
   overview: 'Overview', tours: 'Tours & spots', bookings: 'Bookings', payments: 'Payments',
-  users: 'Users', staff: 'Staff', 'my-tours': 'My tours',
+  users: 'Users', offers: 'Offers', staff: 'Staff', 'my-tours': 'My tours',
 };
 
 export default function Admin() {
@@ -294,6 +357,7 @@ export default function Admin() {
     {active === 'tours' && <ToursManage />}
     {active === 'bookings' && <BookingsManage readOnly={role === 'support'} />}
     {active === 'my-tours' && <MyTours />}
+    {active === 'offers' && <OffersManage />}
     {active === 'staff' && <StaffManage canAssign={role === 'admin'} />}
     {active === 'payments' && <PaymentsManage />}
     {active === 'users' && <UsersManage />}
