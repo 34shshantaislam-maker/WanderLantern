@@ -54,7 +54,36 @@ export function seedCoupons() {
   }
 }
 seedCoupons();
-function seedBlog() { /* replaced by content section */ }
+const CONTENT_SEED = [
+  { id: 'tip-best-time', kind: 'tip', title: 'Best Time to Visit Each Spot', titleBn: 'কোন স্পটে কখন যাবেন', cat: 'Tips', mins: 3,
+    excerpt: 'Sea in winter, haor in monsoon, hills almost all year — the simple season map.',
+    body: ['Sea beaches and islands (Cox\'s Bazar, Saint Martin, Kuakata) are best November to February: calm sea, clear sky, boat services running.', 'Haor and wetlands (Tanguar Haor, Ratargul) come alive in monsoon, July to October, when water is high and clear.', 'Hills (Sajek, Bandarban, Nilgiri) work most of the year. October to February gives sea-of-clouds mornings; monsoon gives green hills but slippery roads.', 'Tea gardens and Sylhet waterfalls peak in monsoon. The Sundarbans is a winter trip: November to February for calm rivers and wildlife.'] },
+  { id: 'tip-advance-booking', kind: 'tip', title: 'How the 20% Advance Works', titleBn: '২০% অগ্রিম কীভাবে কাজ করে', cat: 'Tips', mins: 2,
+    excerpt: 'Pay 20% online to confirm seats, 80% cash on tour day — no hidden charges.',
+    body: ['Choose your package and departure date, then submit the booking form. You get a booking ID instantly.', 'Pay the 20% advance by bKash, Nagad, Rocket, card or bank and submit the transaction ID. Our team verifies it and confirms your seats by email/phone.', 'The remaining 80% is cash on tour day before departure. Cancel 5+ days before the tour and 50% of the advance is refunded; inside 5 days there is no refund.'] },
+  { id: 'tip-hill-road', kind: 'tip', title: 'Hill Road Travel: Stay Comfortable', titleBn: 'পাহাড়ি পথে আরামে ভ্রমণ', cat: 'Tips', mins: 3,
+    excerpt: 'Motion sickness, jeep rides and what to keep in your day bag for Sajek and Bandarban.',
+    body: ['Hill roads wind a lot. Eat light before the jeep ride, sit near the front, and keep motion-sickness medicine and water in your day bag.', 'Carry cash — card payment and ATMs are rare in the hills. Download offline maps and keep a power bank charged.', 'Evenings get cool at altitude. A light jacket is useful in every season.'] },
+  { id: 'packing-beach', kind: 'packing', title: 'Beach Trip Packing List', titleBn: 'সৈকত ভ্রমণের প্যাকিং লিস্ট', cat: 'Packing', mins: 2,
+    excerpt: 'For Cox\'s Bazar, Saint Martin, Kuakata and island trips.',
+    body: ['Clothes: light breathable outfits, swimwear, sleepwear, a hat and sunglasses.', 'Beach gear: strong sunscreen, sandals, a dry bag for phone and wallet, a small towel.', 'Health: regular medicine, ORS, basic first aid, insect repellent.', 'Documents and money: NID copy, booking confirmation, small cash for local transport and snacks.'] },
+  { id: 'packing-hills', kind: 'packing', title: 'Hill Trip Packing List', titleBn: 'পাহাড় ভ্রমণের প্যাকিং লিস্ট', cat: 'Packing', mins: 2,
+    excerpt: 'For Sajek, Bandarban, Nilgiri, Boga Lake and Keokradong.',
+    body: ['Clothes: layers, a light jacket, rain cover in monsoon, comfortable walking shoes with grip.', 'Gear: power bank, torch, water bottle, small day bag for jeep rides.', 'Health: motion-sickness medicine, regular medicine, ORS, band-aids.', 'Documents and money: NID copy (needed at hill check-posts), booking confirmation, enough cash.'] },
+];
+export function seedBlog() {
+  for (const b of BLOG) {
+    if (!find('blogPosts', (x) => x.id === b.id)) {
+      insert('blogPosts', { ...b, kind: 'blog', excerptBn: '', published: true, createdAt: nowIso() });
+    }
+  }
+  for (const c of CONTENT_SEED) {
+    if (!find('blogPosts', (x) => x.id === c.id)) {
+      insert('blogPosts', { ...c, excerptBn: '', published: true, createdAt: nowIso() });
+    }
+  }
+}
+seedBlog();
 
 app.get('/api/health', (req, res) => res.json({ ok: true, service: 'wanderlantern-api', db: isDbReady() ? 'mongodb' : 'seed-fallback', spots: SPOTS.length, packages: PACKAGES.length }));
 app.get('/api/spots', (req, res) => res.json(SPOTS.map(effectiveSpot).filter((x) => x.active)));
@@ -83,8 +112,18 @@ app.post('/api/coupons/validate', (req, res) => {
   res.json({ ok: true, code: check.code, percent: check.percent, label: check.label, kind: check.kind,
     ...priceBooking(pkg, +people, check.percent, check.maxDiscount) });
 });
-app.get('/api/blog', (req, res) => res.json(BLOG));
-app.get('/api/blog/:id', (req, res) => { const b = BLOG.find(x => x.id === req.params.id); return b ? res.json(b) : res.status(404).json({ error: 'Post not found' }); });
+app.get('/api/blog', (req, res) => {
+  const kind = req.query.kind || 'blog';
+  res.json(state.blogPosts.filter((b) => b.published !== false && (kind === 'all' || b.kind === kind)));
+});
+app.get('/api/content', (req, res) => {
+  const kind = req.query.kind;
+  res.json(state.blogPosts.filter((b) => b.published !== false && b.kind !== 'blog' && (!kind || b.kind === kind)));
+});
+app.get('/api/blog/:id', (req, res) => {
+  const b = find('blogPosts', (x) => x.id === req.params.id && x.published !== false);
+  return b ? res.json(b) : res.status(404).json({ error: 'Post not found' });
+});
 app.get('/api/reviews', (req, res) => res.json(REVIEWS));
 app.get('/api/offers', (req, res) => {
   const kindTitle = { coupon: 'Coupon codes', seasonal: 'Seasonal offers', 'early-bird': 'Early bird', group: 'Group discount', referral: 'Referral reward' };
@@ -784,6 +823,48 @@ app.patch('/api/admin/chat/threads/:id', requireRoles('admin', 'manager', 'suppo
   if (!['open', 'closed'].includes(req.body?.status)) return res.status(400).json({ error: 'status must be open or closed' });
   thread.status = req.body.status; update('chatThreads', thread);
   res.json({ ok: true, thread: threadView(thread) });
+});
+
+
+// ---------- Blog / travel tips / packing lists (admin editable) ----------
+const slugify = (t) => String(t).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60);
+function blogInput(body, existing = {}) {
+  const title = String(body.title ?? existing.title ?? '').trim();
+  if (title.length < 3) return { error: 'Title is required' };
+  const kind = String(body.kind ?? existing.kind ?? 'blog');
+  if (!['blog', 'tip', 'packing'].includes(kind)) return { error: 'kind must be blog, tip or packing' };
+  let bodyArr = body.body ?? existing.body ?? [];
+  if (typeof bodyArr === 'string') bodyArr = bodyArr.split(/\n\s*\n/).map((x) => x.trim()).filter(Boolean);
+  if (!Array.isArray(bodyArr) || bodyArr.length === 0) return { error: 'Body needs at least one paragraph' };
+  return { value: { title, titleBn: String(body.titleBn ?? existing.titleBn ?? title),
+    cat: String(body.cat ?? existing.cat ?? 'Guide'), kind,
+    mins: Math.max(1, Math.min(60, Number(body.mins ?? existing.mins ?? 5) || 5)),
+    excerpt: String(body.excerpt ?? existing.excerpt ?? bodyArr[0].slice(0, 160)),
+    excerptBn: String(body.excerptBn ?? existing.excerptBn ?? ''),
+    body: bodyArr.map(String),
+    published: body.published !== undefined ? Boolean(body.published) : existing.published !== false } };
+}
+app.get('/api/admin/blog', requireRoles('admin', 'manager'), (req, res) => res.json(state.blogPosts));
+app.post('/api/admin/blog', requireRoles('admin', 'manager'), (req, res) => {
+  const { value, error } = blogInput(req.body || {});
+  if (error) return res.status(400).json({ error });
+  let id = slugify(req.body?.id || value.title) || genId('POST').toLowerCase();
+  if (find('blogPosts', (b) => b.id === id)) id = `${id}-${genId('').slice(1).toLowerCase()}`;
+  const post = insert('blogPosts', { id, ...value, createdAt: nowIso() });
+  res.status(201).json({ ok: true, post });
+});
+app.patch('/api/admin/blog/:id', requireRoles('admin', 'manager'), (req, res) => {
+  const post = find('blogPosts', (b) => b.id === req.params.id);
+  if (!post) return res.status(404).json({ error: 'Post not found' });
+  const { value, error } = blogInput(req.body || {}, post);
+  if (error) return res.status(400).json({ error });
+  Object.assign(post, value); update('blogPosts', post);
+  res.json({ ok: true, post });
+});
+app.delete('/api/admin/blog/:id', requireRoles('admin', 'manager'), (req, res) => {
+  if (!find('blogPosts', (b) => b.id === req.params.id)) return res.status(404).json({ error: 'Post not found' });
+  remove('blogPosts', req.params.id);
+  res.json({ ok: true });
 });
 
 

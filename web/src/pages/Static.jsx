@@ -197,11 +197,38 @@ export const Refund = () => { const { t } = useLang(); return <Legal title={t('r
   ['Tour cancelled by us', 'If WanderLantern cancels a tour, you may choose a full advance refund or a free transfer to another date/package of equal value.'],
 ]} />; };
 
+const FALLBACK_CONTENT = [
+  { id: 'tip-best-time', kind: 'tip', title: 'Best Time to Visit Each Spot', titleBn: 'কোন স্পটে কখন যাবেন', cat: 'Tips', mins: 3, excerpt: 'Sea in winter, haor in monsoon, hills almost all year.', body: ['Sea beaches and islands are best November to February. Haor trips peak in monsoon, July to October. Hills work most of the year; October to February gives sea-of-clouds mornings.'] },
+  { id: 'packing-beach', kind: 'packing', title: 'Beach Trip Packing List', titleBn: 'সৈকত ভ্রমণের প্যাকিং লিস্ট', cat: 'Packing', mins: 2, excerpt: 'Sunscreen, sandals, dry bag and the rest.', body: ['Light clothes, swimwear, hat, strong sunscreen, sandals, a dry bag, regular medicine, NID copy and small cash.'] },
+];
+export function useContent(path, fallback) {
+  const [items, setItems] = useState(fallback);
+  useEffect(() => {
+    fetch(`${SITE.apiUrl}${path}`).then((r) => r.json())
+      .then((d) => { if (Array.isArray(d)) setItems(d); }).catch(() => {});
+  }, [path]);
+  return items;
+}
+const ContentCard = ({ b, lang, t }) => (
+  <article className="card"><div className="body">
+    <span className="badge sky">{b.cat}</span> <span className="meta">{b.mins} min</span>
+    <h3><Link to={`/blog/${b.id}`}>{lang === 'bn' ? b.titleBn : b.title}</Link></h3>
+    <p style={{ color: 'var(--muted)', lineHeight: 1.65 }}>{b.excerpt}</p>
+    <Link to={`/blog/${b.id}`} style={{ color: 'var(--green)', fontWeight: 700 }}>{t('readMore')} →</Link>
+  </div></article>
+);
+
 export function BlogIndex() {
   const { lang, t } = useLang();
-  return <main><PageHero badge={t('blog')} title={t('fromBlog')} />
-    <section className="block"><div className="wrap"><div className="grid c3">
-      {BLOG.map(b => <article key={b.id} className="card"><div className="body">
+  const posts = useContent('/api/blog', BLOG);
+  return <main><PageHero badge={t('blog')} title={t('fromBlog')} sub={lang === 'bn' ? 'গাইড, টিপস আর প্যাকিং লিস্ট — সব এক জায়গায়।' : 'Guides, travel tips and packing lists — all in one place.'} />
+    <section className="block"><div className="wrap">
+      <div className="row-actions" style={{ marginBottom: 24 }}>
+        <Link className="btn small" to="/blog">{t('blog')}</Link>
+        <Link className="btn small ghost" to="/tips">{t('travelTips')} &amp; {t('packingList')}</Link>
+      </div>
+      <div className="grid c3">
+      {posts.map(b => <article key={b.id} className="card"><div className="body">
         <span className="badge sky">{b.cat}</span> <span className="meta">{b.mins} min</span>
         <h3><Link to={`/blog/${b.id}`}>{lang === 'bn' ? b.titleBn : b.title}</Link></h3>
         <p style={{ color: 'var(--muted)', lineHeight: 1.65 }}>{b.excerpt}</p>
@@ -209,11 +236,33 @@ export function BlogIndex() {
       </div></article>)}
     </div></div></section></main>;
 }
+export function Tips() {
+  const { lang, t } = useLang();
+  const items = useContent('/api/content', FALLBACK_CONTENT);
+  const tips = items.filter((x) => x.kind === 'tip');
+  const packing = items.filter((x) => x.kind === 'packing');
+  return <main><PageHero badge={t('travelTips')} title={`${t('travelTips')} & ${t('packingList')}`} />
+    <section className="block"><div className="wrap">
+      <div className="sec-head"><div><h2>{t('travelTips')}</h2></div><Link className="btn ghost" to="/blog">{t('blog')}</Link></div>
+      <div className="grid c3">{tips.map((b) => <ContentCard key={b.id} b={b} lang={lang} t={t} />)}</div>
+      <div className="sec-head" style={{ marginTop: 56 }}><div><h2>{t('packingList')}</h2></div></div>
+      <div className="grid c3">{packing.map((b) => <ContentCard key={b.id} b={b} lang={lang} t={t} />)}</div>
+    </div></section></main>;
+}
+
 export function BlogPost() {
   const { id } = useParams(); const { lang, t } = useLang();
-  const post = BLOG.find(b => b.id === id);
-  if (!post) return <main className="wrap" style={{ padding: '90px 0', textAlign: 'center' }}><h1>404</h1><Link className="btn" to="/blog">{t('blog')}</Link></main>;
-  const others = BLOG.filter(b => b.id !== id).slice(0, 3);
+  const [post, setPost] = useState(() => BLOG.find(b => b.id === id) || FALLBACK_CONTENT.find(b => b.id === id) || null);
+  const [missing, setMissing] = useState(false);
+  const all = useContent('/api/blog?kind=all', BLOG);
+  useEffect(() => {
+    fetch(`${SITE.apiUrl}/api/blog/${id}`).then(async (r) => {
+      if (!r.ok) { setMissing(true); return; }
+      setPost(await r.json());
+    }).catch(() => {});
+  }, [id]);
+  if (!post) return <main className="wrap" style={{ padding: '90px 0', textAlign: 'center' }}><h1>{missing ? '404' : '…'}</h1><Link className="btn" to="/blog">{t('blog')}</Link></main>;
+  const others = all.filter(b => b.id !== id && b.kind === post.kind).slice(0, 3);
   return <main><PageHero badge={`${post.cat} · ${post.mins} min`} title={lang === 'bn' ? post.titleBn : post.title} sub={post.excerpt} />
     <section className="block"><div className="wrap">
       <div className="prose">{post.body.map((p, i) => <p key={i}>{p}</p>)}

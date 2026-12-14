@@ -86,7 +86,7 @@ export function Footer() {
         </div>
         <div><h4>{t('quickLinks')}</h4>
           <Link to="/tours">{t('tours')}</Link><Link to="/destinations">{t('destinations')}</Link>
-          <Link to="/offers">{t('offers')}</Link><Link to="/blog">{t('blog')}</Link><Link to="/corporate">{t('corporate')}</Link><Link to="/login">{t('login')}</Link><Link to="/my-bookings">{t('myBookings')}</Link><Link to="/booking-lookup">{t('guestLookup')}</Link>
+          <Link to="/offers">{t('offers')}</Link><Link to="/blog">{t('blog')}</Link><Link to="/tips">{t('travelTips')}</Link><Link to="/corporate">{t('corporate')}</Link><Link to="/login">{t('login')}</Link><Link to="/my-bookings">{t('myBookings')}</Link><Link to="/booking-lookup">{t('guestLookup')}</Link>
         </div>
         <div><h4>{t('policies')}</h4>
           <Link to="/terms">{t('terms')}</Link><Link to="/privacy">{t('privacy')}</Link>

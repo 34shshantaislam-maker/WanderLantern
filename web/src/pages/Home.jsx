@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { SPOTS, PACKAGES, REVIEWS, BLOG, spotById } from '../../../shared/data.js';
 import { Icon, TourCard, SpotCard, Stars, useWishlist, useLiveCatalog } from '../components.jsx';
@@ -43,6 +43,11 @@ export default function Home() {
   const [dest, setDest] = useState(''); const [date, setDate] = useState(''); const [people, setPeople] = useState(2);
   const [email, setEmail] = useState(''); const [subscribed, setSubscribed] = useState(false);
   const live = useLiveCatalog();
+  const [blogPosts, setBlogPosts] = useState(BLOG);
+  useEffect(() => {
+    fetch(`${SITE.apiUrl}/api/blog`).then((r) => r.json())
+      .then((d) => { if (Array.isArray(d) && d.length) setBlogPosts(d); }).catch(() => {});
+  }, []);
   const deals = [...PACKAGES].map(p => live.pkg(p)).filter(p => !p.inactive && p.discount > 0).sort((a, b) => b.discount - a.discount || b.rating - a.rating).slice(0, 6);
   const types = [
     ['group', 'users', lang === 'bn' ? 'বন্ধু ও নতুন মানুষের সাথে সাশ্রয়ী গ্রুপ ট্যুর' : 'Affordable fixed-date tours with fellow travellers'],
@@ -112,7 +117,7 @@ export default function Home() {
         ))}</div>
         <div className="sec-head" style={{ marginTop: 64 }}><div><h2>{t('fromBlog')}</h2></div>
           <Link className="btn ghost" to="/blog">{t('viewAll')} <Icon n="arrow" s={16} /></Link></div>
-        <div className="grid c3">{BLOG.slice(0, 3).map(b => (
+        <div className="grid c3">{blogPosts.slice(0, 3).map(b => (
           <article key={b.id} className="card"><div className="body">
             <span className="badge sky">{b.cat}</span> <span className="meta">{b.mins} min</span>
             <h3><Link to={`/blog/${b.id}`}>{lang === 'bn' ? b.titleBn : b.title}</Link></h3>

@@ -369,15 +369,73 @@ function ChatInbox() {
   </>;
 }
 
+
+const EMPTY_POST = { title: '', titleBn: '', kind: 'blog', cat: 'Guide', mins: 5, excerpt: '', body: '', published: true };
+function ContentManage() {
+  const [rows, error, reload] = useAdminData('/api/admin/blog');
+  const [form, setForm] = useState(EMPTY_POST);
+  const [editing, setEditing] = useState('');
+  const [msg, setMsg] = useState('');
+  if (error) return <div className="notice">{error}</div>;
+  if (!rows) return <p>Loading…</p>;
+  const submit = async (e) => {
+    e.preventDefault();
+    const body = { ...form, mins: +form.mins };
+    try {
+      if (editing) await api(`/api/admin/blog/${editing}`, { method: 'PATCH', body });
+      else await api('/api/admin/blog', { method: 'POST', body });
+      setMsg(editing ? 'Post updated — public page refreshed.' : 'Post published.');
+      setForm(EMPTY_POST); setEditing(''); reload();
+    } catch (err) { setMsg(err.message); }
+  };
+  const field = (label, key, type = 'text') => (
+    <div className="field"><label>{label}</label>
+      <input type={type} value={form[key]} onChange={(e) => setForm({ ...form, [key]: e.target.value })} /></div>);
+  return <>
+    {msg && <div className="success" style={{ marginBottom: 14 }}>{msg}</div>}
+    <div className="panel"><h3>Blog, tips &amp; packing lists ({rows.length})</h3>
+      <div className="table-wrap"><table className="tbl"><thead><tr><th>Title</th><th>Type</th><th>Category</th><th>Status</th><th></th></tr></thead>
+        <tbody>{rows.map((b) => <tr key={b.id} className={b.published ? '' : 'row-off'}>
+          <td><b>{b.title}</b><br /><small>/blog/{b.id}</small></td><td>{b.kind}</td><td>{b.cat}</td>
+          <td><StatusBadge s={b.published ? 'published' : 'inactive'} /></td>
+          <td><span className="row-actions">
+            <button className="btn small ghost" onClick={() => { setEditing(b.id);
+              setForm({ ...EMPTY_POST, ...b, body: (b.body || []).join('\n\n') });
+              window.scrollTo(0, document.body.scrollHeight); }}>Edit</button>
+            <button className="btn small ghost" onClick={async () => {
+              if (!window.confirm(`Delete "${b.title}"?`)) return;
+              try { await api(`/api/admin/blog/${b.id}`, { method: 'DELETE' }); setMsg('Post deleted.'); reload(); }
+              catch (err) { setMsg(err.message); } }}>Delete</button></span></td></tr>)}</tbody></table></div></div>
+    <form className="panel" onSubmit={submit}><h3>{editing ? 'Edit post' : 'New post'}</h3>
+      <div className="form-grid">
+        {field('Title (English)', 'title')}{field('Title (Bangla)', 'titleBn')}
+        <div className="field"><label>Type</label><select value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value })}>
+          <option value="blog">Blog post</option><option value="tip">Travel tip</option><option value="packing">Packing list</option></select></div>
+        {field('Category', 'cat')}{field('Read minutes', 'mins', 'number')}
+        <div className="field"><label>Published</label>
+          <select value={form.published ? 'yes' : 'no'} onChange={(e) => setForm({ ...form, published: e.target.value === 'yes' })}>
+            <option value="yes">Published</option><option value="no">Draft (hidden)</option></select></div>
+        <div className="field full"><label>Excerpt</label>
+          <input value={form.excerpt} onChange={(e) => setForm({ ...form, excerpt: e.target.value })} /></div>
+        <div className="field full"><label>Body (blank line = new paragraph)</label>
+          <textarea rows={8} value={form.body} onChange={(e) => setForm({ ...form, body: e.target.value })} /></div>
+      </div>
+      <div className="row-actions" style={{ marginTop: 16 }}>
+        <button className="btn" type="submit">{editing ? 'Save post' : 'Publish post'}</button>
+        {editing && <button className="btn ghost" type="button" onClick={() => { setEditing(''); setForm(EMPTY_POST); }}>Cancel edit</button>}
+      </div></form>
+  </>;
+}
+
 export const TABS_BY_ROLE = {
-  admin: ['overview', 'tours', 'bookings', 'payments', 'users', 'offers', 'chat', 'staff'],
-  manager: ['overview', 'tours', 'bookings', 'payments', 'users', 'offers', 'chat', 'staff'],
+  admin: ['overview', 'tours', 'bookings', 'payments', 'users', 'offers', 'chat', 'content', 'staff'],
+  manager: ['overview', 'tours', 'bookings', 'payments', 'users', 'offers', 'chat', 'content', 'staff'],
   guide: ['my-tours'],
   support: ['chat', 'bookings'],
 };
 export const TAB_LABELS = {
   overview: 'Overview', tours: 'Tours & spots', bookings: 'Bookings', payments: 'Payments',
-  users: 'Users', offers: 'Offers', chat: 'Live chat', staff: 'Staff', 'my-tours': 'My tours',
+  users: 'Users', offers: 'Offers', chat: 'Live chat', content: 'Content', staff: 'Staff', 'my-tours': 'My tours',
 };
 
 export default function Admin() {
@@ -433,6 +491,7 @@ export default function Admin() {
     {active === 'my-tours' && <MyTours />}
     {active === 'offers' && <OffersManage />}
     {active === 'chat' && <ChatInbox />}
+    {active === 'content' && <ContentManage />}
     {active === 'staff' && <StaffManage canAssign={role === 'admin'} />}
     {active === 'payments' && <PaymentsManage />}
     {active === 'users' && <UsersManage />}
