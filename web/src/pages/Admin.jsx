@@ -2,7 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, useAuth } from '../auth.jsx';
 import { useLang } from '../i18n.jsx';
-import { fmtBDT } from '../config.js';
+import { fmtBDT, SITE } from '../config.js';
+import { getToken } from '../auth.jsx';
 
 export const STAFF = ['admin', 'manager', 'guide', 'support'];
 export const hasAdminToken = () => Boolean(sessionStorage.getItem('wl-admin-token'));
@@ -427,15 +428,83 @@ function ContentManage() {
   </>;
 }
 
+
+function Bars({ rows, value, label, format = (v) => v }) {
+  const max = Math.max(1, ...rows.map((r) => r[value]));
+  return <div className="bars">{rows.map((r) => (
+    <div className="bar-row" key={r[label]}>
+      <span className="bar-label">{r[label]}</span>
+      <span className="bar-track"><span className="bar-fill" style={{ width: `${Math.max(2, (r[value] / max) * 100)}%` }} /></span>
+      <b>{format(r[value])}</b>
+    </div>))}</div>;
+}
+async function downloadCsv(path, filename) {
+  const headers = {};
+  if (getToken()) headers.authorization = `Bearer ${getToken()}`;
+  const at = sessionStorage.getItem('wl-admin-token');
+  if (at) headers['x-admin-token'] = at;
+  const r = await fetch(`${SITE.apiUrl}${path}`, { headers });
+  if (!r.ok) throw new Error(`Export failed (${r.status})`);
+  const url = URL.createObjectURL(await r.blob());
+  const a = document.createElement('a');
+  a.href = url; a.download = filename; a.click();
+  URL.revokeObjectURL(url);
+}
+function Analytics() {
+  const [d, error] = useAdminData('/api/admin/analytics');
+  const [msg, setMsg] = useState('');
+  if (error) return <div className="notice">{error}</div>;
+  if (!d) return <p>Loading…</p>;
+  const monthLabel = (m) => new Date(`${m}-02T00:00:00`).toLocaleDateString([], { month: 'short', year: '2-digit' });
+  const exportBtn = (label, path, file) => (
+    <button className="btn small ghost" onClick={async () => {
+      try { await downloadCsv(path, file); setMsg(`${file} downloaded.`); }
+      catch (e) { setMsg(e.message); } }}>{label}</button>);
+  return <>
+    {msg && <div className="success" style={{ marginBottom: 14 }}>{msg}</div>}
+    <div className="stat-grid">
+      <Stat label="Bookings (active)" value={d.totals.bookings} sub={`${d.totals.people} travellers`} />
+      <Stat label="Booked revenue" value={fmtBDT(d.totals.revenue)} sub="total package value" />
+      <Stat label="Advance verified" value={fmtBDT(d.totals.advanceVerified)} sub={`${d.totals.users} registered users`} />
+    </div>
+    <div className="panel"><div className="sec-head" style={{ marginBottom: 12 }}>
+      <h3 style={{ margin: 0 }}>Export reports (CSV)</h3>
+      <span className="row-actions">
+        {exportBtn('Bookings CSV', '/api/admin/export/bookings.csv', 'wanderlantern-bookings.csv')}
+        {exportBtn('Users CSV', '/api/admin/export/users.csv', 'wanderlantern-users.csv')}
+        {exportBtn('Revenue CSV', '/api/admin/export/revenue.csv', 'wanderlantern-revenue.csv')}
+      </span></div>
+      <p style={{ color: 'var(--muted)', margin: 0 }}>Google Analytics: {SITE.gaId
+        ? `active (${SITE.gaId})`
+        : 'not configured — set VITE_GA_ID in web/.env to enable tracking. No tracking script loads until then.'}</p>
+    </div>
+    <div className="grid c2">
+      <div className="panel"><h3>Revenue by month</h3>
+        <Bars rows={d.byMonth.map((m) => ({ ...m, label: monthLabel(m.month) }))} value="revenue" label="label" format={fmtBDT} /></div>
+      <div className="panel"><h3>Bookings by month</h3>
+        <Bars rows={d.byMonth.map((m) => ({ ...m, label: monthLabel(m.month) }))} value="bookings" label="label" /></div>
+    </div>
+    <div className="grid c2">
+      <div className="panel"><h3>Revenue by spot</h3>
+        {d.bySpot.length === 0 ? <p style={{ color: 'var(--muted)' }}>No bookings yet.</p> :
+          <Bars rows={d.bySpot.slice(0, 10).map((x) => ({ ...x, label: x.spotName }))} value="revenue" label="label" format={fmtBDT} />}</div>
+      <div className="panel"><h3>Top tours</h3>
+        {d.topTours.length === 0 ? <p style={{ color: 'var(--muted)' }}>No bookings yet.</p> :
+        <div className="table-wrap"><table className="tbl" style={{ minWidth: 0 }}><thead><tr><th>Tour</th><th>Bookings</th><th>Revenue</th></tr></thead>
+          <tbody>{d.topTours.map((x) => <tr key={x.tourId}><td>{x.tourName}</td><td>{x.bookings}</td><td>{fmtBDT(x.revenue)}</td></tr>)}</tbody></table></div>}</div>
+    </div>
+  </>;
+}
+
 export const TABS_BY_ROLE = {
-  admin: ['overview', 'tours', 'bookings', 'payments', 'users', 'offers', 'chat', 'content', 'staff'],
-  manager: ['overview', 'tours', 'bookings', 'payments', 'users', 'offers', 'chat', 'content', 'staff'],
+  admin: ['overview', 'tours', 'bookings', 'payments', 'users', 'offers', 'chat', 'content', 'analytics', 'staff'],
+  manager: ['overview', 'tours', 'bookings', 'payments', 'users', 'offers', 'chat', 'content', 'analytics', 'staff'],
   guide: ['my-tours'],
   support: ['chat', 'bookings'],
 };
 export const TAB_LABELS = {
   overview: 'Overview', tours: 'Tours & spots', bookings: 'Bookings', payments: 'Payments',
-  users: 'Users', offers: 'Offers', chat: 'Live chat', content: 'Content', staff: 'Staff', 'my-tours': 'My tours',
+  users: 'Users', offers: 'Offers', chat: 'Live chat', content: 'Content', analytics: 'Analytics', staff: 'Staff', 'my-tours': 'My tours',
 };
 
 export default function Admin() {
@@ -492,6 +561,7 @@ export default function Admin() {
     {active === 'offers' && <OffersManage />}
     {active === 'chat' && <ChatInbox />}
     {active === 'content' && <ContentManage />}
+    {active === 'analytics' && <Analytics />}
     {active === 'staff' && <StaffManage canAssign={role === 'admin'} />}
     {active === 'payments' && <PaymentsManage />}
     {active === 'users' && <UsersManage />}

@@ -868,6 +868,74 @@ app.delete('/api/admin/blog/:id', requireRoles('admin', 'manager'), (req, res) =
 });
 
 
+// ---------- Analytics + CSV export ----------
+function analyticsData() {
+  const active = state.bookings.filter((b) => b.status !== 'cancelled');
+  const monthOf = (iso) => String(iso || '').slice(0, 7);
+  const months = [];
+  const now = new Date();
+  for (let i = 11; i >= 0; i -= 1) {
+    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+    months.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
+  }
+  const byMonth = months.map((month) => {
+    const bs = active.filter((b) => monthOf(b.createdAt) === month);
+    return { month, bookings: bs.length, people: sum(bs, (b) => b.people),
+      revenue: sum(bs, (b) => b.total),
+      advanceVerified: sum(state.payments.filter((p) => p.status === 'verified'
+        && monthOf(p.verifiedAt || p.createdAt) === month), (p) => p.amount),
+      cashExpected: sum(bs.filter((b) => ['confirmed', 'completed'].includes(b.status)), (b) => b.cashOnDay) };
+  });
+  const spotAgg = {};
+  for (const b of active) {
+    const spotId = pkgById(b.tourId)?.spotId || 'unknown';
+    spotAgg[spotId] = spotAgg[spotId] || { spotId, spotName: spotById(spotId)?.name || spotId, bookings: 0, people: 0, revenue: 0 };
+    spotAgg[spotId].bookings += 1; spotAgg[spotId].people += b.people; spotAgg[spotId].revenue += b.total;
+  }
+  const tourAgg = {};
+  for (const b of active) {
+    tourAgg[b.tourId] = tourAgg[b.tourId] || { tourId: b.tourId, tourName: b.tourName, bookings: 0, people: 0, revenue: 0 };
+    tourAgg[b.tourId].bookings += 1; tourAgg[b.tourId].people += b.people; tourAgg[b.tourId].revenue += b.total;
+  }
+  return { byMonth,
+    bySpot: Object.values(spotAgg).sort((a, b) => b.revenue - a.revenue),
+    topTours: Object.values(tourAgg).sort((a, b) => b.bookings - a.bookings || b.revenue - a.revenue).slice(0, 10),
+    totals: { bookings: active.length, people: sum(active, (b) => b.people),
+      revenue: sum(active, (b) => b.total),
+      advanceVerified: sum(state.payments.filter((p) => p.status === 'verified'), (p) => p.amount),
+      users: state.users.length } };
+}
+app.get('/api/admin/analytics', requireRoles('admin', 'manager'), (req, res) => res.json(analyticsData()));
+const csvCell = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+const toCsv = (rows) => rows.map((r) => r.map(csvCell).join(',')).join('\n') + '\n';
+function sendCsv(res, name, rows) {
+  res.setHeader('content-type', 'text/csv; charset=utf-8');
+  res.setHeader('content-disposition', `attachment; filename="${name}"`);
+  res.send(toCsv(rows));
+}
+app.get('/api/admin/export/bookings.csv', requireRoles('admin', 'manager'), (req, res) => {
+  sendCsv(res, 'wanderlantern-bookings.csv', [
+    ['booking_id', 'created_at', 'tour', 'tour_date', 'people', 'customer', 'phone', 'email',
+     'coupon', 'total_bdt', 'advance_bdt', 'cash_on_day_bdt', 'status', 'payment_status', 'guide'],
+    ...state.bookings.map((b) => [b.id, b.createdAt, b.tourName, b.date, b.people, b.name, b.phone,
+      b.email, b.couponCode || '', b.total, b.advance, b.cashOnDay, b.status, b.paymentStatus, b.guideName || '']),
+  ]);
+});
+app.get('/api/admin/export/users.csv', requireRoles('admin', 'manager'), (req, res) => {
+  sendCsv(res, 'wanderlantern-users.csv', [
+    ['user_id', 'name', 'email', 'phone', 'role', 'provider', 'bookings', 'joined_at'],
+    ...state.users.map((u) => [u.id, u.name, u.email, u.phone || '', u.role, u.provider || 'email',
+      state.bookings.filter((b) => b.userId === u.id).length, u.createdAt || '']),
+  ]);
+});
+app.get('/api/admin/export/revenue.csv', requireRoles('admin', 'manager'), (req, res) => {
+  sendCsv(res, 'wanderlantern-revenue.csv', [
+    ['month', 'bookings', 'people', 'revenue_bdt', 'advance_verified_bdt', 'cash_expected_bdt'],
+    ...analyticsData().byMonth.map((m) => [m.month, m.bookings, m.people, m.revenue, m.advanceVerified, m.cashExpected]),
+  ]);
+});
+
+
 app.post('/api/messages', (req, res) => {
   const { kind, name, phone, email, subject, message, meta } = req.body || {};
   if (!name || !message) return res.status(400).json({ error: 'name and message are required' });

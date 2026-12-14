@@ -11,5 +11,7 @@ export const SITE = {
   // Social login is config-ready: set these (free app IDs) to enable the buttons.
   googleClientId: import.meta.env.VITE_GOOGLE_CLIENT_ID || '',
   facebookAppId: import.meta.env.VITE_FACEBOOK_APP_ID || '',
+  // Google Analytics measurement ID (G-XXXX). Empty = no tracking script at all.
+  gaId: import.meta.env.VITE_GA_ID || '',
 };
 export const fmtBDT = (n) => '৳' + Math.round(n).toLocaleString('en-IN');
