@@ -58,7 +58,7 @@ function userFromRequest(req) {
 export function authOptional(req, res, next) { req.user = userFromRequest(req); next(); }
 export function authRequired(req, res, next) {
   req.user = userFromRequest(req);
-  if (!req.user) return res.status(401).json({ error: 'Login required' });
+  if (!req.user) return res.status(403).json({ error: 'Staff login required' });
   next();
 }
 // Admin access: ADMIN_TOKEN header (for payment verification etc.) or an
@@ -70,5 +70,25 @@ export function adminRequired(req, res, next) {
   if (req.user?.role === 'admin') { req.adminVia = 'role'; return next(); }
   return res.status(403).json({ error: 'Admin access required (set ADMIN_TOKEN or ADMIN_EMAILS on the server)' });
 }
+export const STAFF_ROLES = ['admin', 'manager', 'guide', 'support'];
+export const isStaff = (u) => Boolean(u && STAFF_ROLES.includes(u.role));
+// Role guard: ADMIN_TOKEN header counts as admin; otherwise the account role
+// must be in the allowed list. Permissions are enforced here on the server,
+// the UI only mirrors them.
+export function requireRoles(...roles) {
+  return (req, res, next) => {
+    const token = req.headers['x-admin-token'];
+    if (process.env.ADMIN_TOKEN && token && token === process.env.ADMIN_TOKEN) {
+      req.adminVia = 'token'; req.staffRole = 'admin'; return next();
+    }
+    req.user = userFromRequest(req);
+    if (!req.user) return res.status(403).json({ error: 'Staff login required' });
+    if (req.user.role === 'admin' || roles.includes(req.user.role)) {
+      req.adminVia = 'role'; req.staffRole = req.user.role; return next();
+    }
+    return res.status(403).json({ error: `This action needs role: ${roles.join(' or ')}` });
+  };
+}
+export const staffRequired = requireRoles(...STAFF_ROLES);
 export const isEmail = (s) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(s || '').trim());
 export const isPhone = (s) => /^[0-9+\-\s]{10,15}$/.test(String(s || '').trim());

@@ -25,6 +25,7 @@ export const Booking = mongoose.models.Booking || mongoose.model('Booking', sche
   status: { type: String, default: 'requested' }, // requested -> confirmed -> completed / cancelled
   paymentStatus: { type: String, default: 'unpaid' }, // unpaid -> pending_verification -> verified / failed
   refundAmount: Number, refundStatus: String, cancelledAt: String, remindedAt: String, lang: String,
+  guideId: String, guideName: String,
 }));
 export const Message = mongoose.models.Message || mongoose.model('Message', schema({
   kind: String, name: String, phone: String, email: String, subject: String, message: String, meta: Object,
@@ -49,6 +50,29 @@ export const Email = mongoose.models.Email || mongoose.model('Email', schema({
   to: String, lang: String, template: String, bookingId: String,
   subject: String, body: String, status: { type: String, default: 'queued' },
   reason: String, sentAt: String,
+}));
+export const TourEdit = mongoose.models.TourEdit || mongoose.model('TourEdit', schema({
+  price: Number, discount: Number, active: { type: Boolean, default: true }, guideId: String, guideName: String,
+}));
+export const SpotEdit = mongoose.models.SpotEdit || mongoose.model('SpotEdit', schema({
+  active: { type: Boolean, default: true }, rating: Number,
+}));
+export const Coupon = mongoose.models.Coupon || mongoose.model('Coupon', schema({
+  code: { type: String, unique: true, uppercase: true }, percent: Number, label: String, labelBn: String,
+  kind: String, active: { type: Boolean, default: true }, expiresAt: String, usageLimit: Number,
+  usedCount: { type: Number, default: 0 }, minPeople: Number, minDaysBefore: Number, maxDiscount: Number,
+}));
+export const ChatThread = mongoose.models.ChatThread || mongoose.model('ChatThread', schema({
+  userId: String, guestKey: String, name: String, email: String, phone: String,
+  status: { type: String, default: 'open' }, lastMessageAt: String, lastMessage: String,
+  unreadForSupport: { type: Number, default: 0 }, unreadForCustomer: { type: Number, default: 0 },
+}));
+export const ChatMessage = mongoose.models.ChatMessage || mongoose.model('ChatMessage', schema({
+  threadId: String, sender: String, senderName: String, text: String,
+}));
+export const BlogPost = mongoose.models.BlogPost || mongoose.model('BlogPost', schema({
+  kind: { type: String, default: 'blog' }, title: String, titleBn: String, cat: String, mins: Number,
+  excerpt: String, excerptBn: String, body: [String], published: { type: Boolean, default: true },
 }));
 export const CorporateRequest = mongoose.models.CorporateRequest || mongoose.model('CorporateRequest', schema({
   userId: String, company: String, name: String, phone: String, email: String,

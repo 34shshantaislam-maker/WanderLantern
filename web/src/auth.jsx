@@ -8,6 +8,8 @@ export const getToken = () => localStorage.getItem('wl-token') || '';
 export async function api(path, { method = 'GET', body, auth = true } = {}) {
   const headers = { 'content-type': 'application/json' };
   if (auth && getToken()) headers.authorization = `Bearer ${getToken()}`;
+  const adminToken = sessionStorage.getItem('wl-admin-token');
+  if (adminToken && path.startsWith('/api/admin')) headers['x-admin-token'] = adminToken;
   const r = await fetch(`${SITE.apiUrl}${path}`, {
     method, headers, body: body === undefined ? undefined : JSON.stringify(body),
   });

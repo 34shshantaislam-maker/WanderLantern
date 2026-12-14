@@ -7,6 +7,7 @@ import { PACKAGES } from '../../shared/data.js';
 export const state = {
   users: [], bookings: [], payments: [], waitlist: [], reviews: [],
   corporateRequests: [], emails: [], messages: [],
+  tourEdits: [], spotEdits: [], coupons: [], chatThreads: [], chatMessages: [], blogPosts: [],
 };
 const models = {}; let dbReady = false;
 export function setDbReady(map) { Object.assign(models, map); dbReady = true; }
@@ -60,3 +61,15 @@ export function adjustSeats(tourId, date, delta) {
   return next;
 }
 export const availability = (pkg) => pkg.departures.map((d) => ({ ...d, seatsLeft: seatsLeft(pkg.id, d.date) ?? d.seatsLeft }));
+export function setSeats(tourId, date, value) {
+  const k = key(tourId, date);
+  if (!inventory.has(k)) return undefined;
+  inventory.set(k, Math.max(0, Math.floor(value)));
+  return inventory.get(k);
+}
+export function remove(collection, id) {
+  const i = state[collection].findIndex((x) => x.id === id);
+  if (i >= 0) state[collection].splice(i, 1);
+  if (dbReady && models[collection]) models[collection].deleteOne({ id }).catch(() => {});
+  return i >= 0;
+}

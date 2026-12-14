@@ -64,6 +64,8 @@ export function Header() {
         <button className={lang === 'bn' ? 'on' : ''} onClick={() => setLang('bn')}>বাংলা</button>
       </div>
       <Link to="/wishlist" className="acct-link wish-link" aria-label={t('wishlist')}><Icon n="heart" s={17} />{wish.length > 0 ? ` ${wish.length}` : ''}</Link>
+      {user && ['admin','manager','guide','support'].includes(user.role) &&
+        <Link to="/admin" className="acct-link user-link">{t('adminPanel')}</Link>}
       {user
         ? <Link to="/profile" className="acct-link user-link">{user.name.split(' ')[0]}</Link>
         : <Link to="/login" className="acct-link user-link">{t('login')}</Link>}

@@ -1,0 +1,235 @@
+import React, { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { api, useAuth } from '../auth.jsx';
+import { useLang } from '../i18n.jsx';
+import { fmtBDT } from '../config.js';
+
+export const STAFF = ['admin', 'manager', 'guide', 'support'];
+export const hasAdminToken = () => Boolean(sessionStorage.getItem('wl-admin-token'));
+
+function useAdminData(path, deps = []) {
+  const [data, setData] = useState(null);
+  const [error, setError] = useState('');
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    let live = true;
+    api(path).then((d) => { if (live) { setData(d); setError(''); } })
+      .catch((e) => { if (live) setError(e.message); });
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [path, tick, ...deps]);
+  return [data, error, () => setTick((x) => x + 1), setData];
+}
+
+const Stat = ({ label, value, sub }) => (
+  <div className="stat-card"><span>{label}</span><b>{value}</b>{sub && <small>{sub}</small>}</div>
+);
+export const StatusBadge = ({ s }) => (
+  <span className={`badge ${['confirmed', 'completed', 'verified', 'active', 'published', 'open'].includes(s) ? '' : ['cancelled', 'failed', 'inactive'].includes(s) ? 'red' : 'amber'}`}>{s}</span>
+);
+
+function Overview({ go }) {
+  const [d, error] = useAdminData('/api/admin/overview');
+  if (error) return <div className="notice">{error}</div>;
+  if (!d) return <p>Loading…</p>;
+  return <>
+    <div className="stat-grid">
+      <Stat label="Bookings" value={d.bookings} sub={Object.entries(d.bookingsByStatus).map(([k, v]) => `${k}: ${v}`).join(' · ') || 'none yet'} />
+      <Stat label="Advance verified" value={fmtBDT(d.advanceVerified)} sub={`${d.pendingPayments} pending (${fmtBDT(d.advancePending)})`} />
+      <Stat label="Cash expected on tour day" value={fmtBDT(d.cashExpected)} sub="confirmed + completed bookings" />
+      <Stat label="Total booked value" value={fmtBDT(d.totalBookedValue)} sub={`refunds pending ${fmtBDT(d.refundsPending)}`} />
+      <Stat label="Users" value={d.users} sub={`${d.waitlistWaiting} on waitlist · ${d.corporateOpen} corporate open`} />
+      <Stat label="Tours live" value={`${d.toursActive}/${d.tours}`} sub={`${d.spotsActive}/${d.spots} spots live`} />
+    </div>
+    <div className="panel">
+      <div className="sec-head" style={{ marginBottom: 10 }}><h3>Recent bookings</h3>
+        <button className="btn small ghost" onClick={() => go('bookings')}>All bookings</button></div>
+      {d.recentBookings.length === 0 ? <p style={{ color: 'var(--muted)' }}>No bookings yet.</p> :
+        <div className="table-wrap"><table className="tbl"><thead><tr><th>ID</th><th>Tour</th><th>Date</th><th>People</th><th>Total</th><th>Status</th></tr></thead>
+          <tbody>{d.recentBookings.map((b) => <tr key={b.id}><td>{b.id}</td><td>{b.tourName}</td><td>{b.date}</td><td>{b.people}</td><td>{fmtBDT(b.total)}</td><td><StatusBadge s={b.status} /></td></tr>)}</tbody></table></div>}
+    </div>
+  </>;
+}
+
+function ToursManage() {
+  const [tours, error, reload] = useAdminData('/api/admin/tours');
+  const [spots, , reloadSpots] = useAdminData('/api/admin/spots');
+  const [q, setQ] = useState('');
+  const [draft, setDraft] = useState({});
+  const [msg, setMsg] = useState('');
+  if (error) return <div className="notice">{error}</div>;
+  if (!tours) return <p>Loading…</p>;
+  const list = tours.filter((p) => (p.name + p.spotName).toLowerCase().includes(q.toLowerCase()));
+  const save = async (p) => {
+    const d = draft[p.id] || {};
+    try {
+      await api(`/api/admin/tours/${p.id}`, { method: 'PATCH', body: {
+        price: d.price !== undefined ? +d.price : undefined,
+        discount: d.discount !== undefined ? +d.discount : undefined,
+        seats: d.seats !== undefined && d.seats !== '' ? +d.seats : undefined,
+        active: d.active !== undefined ? d.active : undefined,
+      } });
+      setMsg(`Saved ${p.name} — public site updated.`); reload();
+    } catch (e) { setMsg(e.message); }
+  };
+  const toggleSpot = async (sp) => {
+    try { await api(`/api/admin/spots/${sp.id}`, { method: 'PATCH', body: { active: !sp.active } }); reloadSpots(); reload(); }
+    catch (e) { setMsg(e.message); }
+  };
+  return <>
+    {msg && <div className="success" style={{ marginBottom: 14 }}>{msg}</div>}
+    <div className="field" style={{ maxWidth: 380, marginBottom: 14 }}><label>Search tours</label>
+      <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Sajek, Cox's Bazar…" /></div>
+    <div className="panel"><h3>Tours ({list.length}) — price, discount, seats per departure, live switch</h3>
+      <div className="table-wrap"><table className="tbl"><thead><tr><th>Tour</th><th>Price ৳</th><th>Disc %</th><th>Seats left (next dates)</th><th>Set seats</th><th>Live</th><th></th></tr></thead>
+        <tbody>{list.map((p) => { const d = draft[p.id] || {}; const set = (k, v) => setDraft({ ...draft, [p.id]: { ...d, [k]: v } }); return (
+          <tr key={p.id} className={p.active ? '' : 'row-off'}>
+            <td><b>{p.name}</b><br /><small>{p.spotName} · {p.tier} · {p.days}d{!p.spotActive && ' · spot hidden'}</small></td>
+            <td><input className="tbl-input" type="number" value={d.price ?? p.price} onChange={(e) => set('price', e.target.value)} /></td>
+            <td><input className="tbl-input sm" type="number" value={d.discount ?? p.discount} onChange={(e) => set('discount', e.target.value)} /></td>
+            <td>{p.departures.slice(0, 3).map((x) => `${x.date.slice(5)}: ${x.seatsLeft}`).join(' · ')}</td>
+            <td><input className="tbl-input sm" type="number" placeholder="all dates" value={d.seats ?? ''} onChange={(e) => set('seats', e.target.value)} /></td>
+            <td><input type="checkbox" checked={d.active ?? p.active} onChange={(e) => set('active', e.target.checked)} aria-label="Live" /></td>
+            <td><button className="btn small" onClick={() => save(p)}>Save</button></td>
+          </tr>); })}</tbody></table></div></div>
+    <div className="panel"><h3>Spots ({spots?.length || 0})</h3>
+      <div className="table-wrap"><table className="tbl"><thead><tr><th>Spot</th><th>Region</th><th>Packages</th><th>Rating</th><th>Live</th></tr></thead>
+        <tbody>{(spots || []).map((sp) => <tr key={sp.id} className={sp.active ? '' : 'row-off'}>
+          <td><b>{sp.name}</b></td><td>{sp.region}</td><td>{sp.packages}</td><td>★ {sp.rating}</td>
+          <td><button className="btn small ghost" onClick={() => toggleSpot(sp)}>{sp.active ? 'Hide spot' : 'Show spot'}</button></td></tr>)}</tbody></table></div></div>
+  </>;
+}
+
+export function BookingsManage({ readOnly = false, guideOnly = false }) {
+  const path = guideOnly ? '/api/admin/my-tours' : '/api/admin/bookings';
+  const [rows, error, reload] = useAdminData(path);
+  const [msg, setMsg] = useState('');
+  const [status, setStatus] = useState('');
+  if (error) return <div className="notice">{error}</div>;
+  if (!rows) return <p>Loading…</p>;
+  const list = Array.isArray(rows) ? rows : rows.bookings || [];
+  const shown = status ? list.filter((b) => b.status === status) : list;
+  const setBookingStatus = async (b, s) => {
+    if (s === 'cancelled' && !window.confirm(`Cancel booking ${b.id}? Refund policy applies.`)) { reload(); return; }
+    try { await api(`/api/admin/bookings/${b.id}`, { method: 'PATCH', body: { status: s } }); setMsg(`Booking ${b.id} is now ${s}.`); reload(); }
+    catch (e) { setMsg(e.message); reload(); }
+  };
+  return <>
+    {msg && <div className="success" style={{ marginBottom: 14 }}>{msg}</div>}
+    <div className="field" style={{ maxWidth: 260, marginBottom: 14 }}><label>Filter by status</label>
+      <select value={status} onChange={(e) => setStatus(e.target.value)}>
+        <option value="">All</option>{['requested', 'confirmed', 'completed', 'cancelled'].map((s) => <option key={s}>{s}</option>)}
+      </select></div>
+    <div className="panel"><h3>{guideOnly ? 'My assigned bookings' : 'Bookings'} ({shown.length}){readOnly && ' — read only'}</h3>
+      {shown.length === 0 ? <p style={{ color: 'var(--muted)' }}>No bookings{guideOnly ? ' assigned to you yet' : ''}.</p> :
+      <div className="table-wrap"><table className="tbl"><thead><tr><th>ID</th><th>Customer</th><th>Tour / date</th><th>People</th><th>Total / advance</th><th>Payment</th><th>Guide</th><th>Status</th></tr></thead>
+        <tbody>{shown.map((b) => <tr key={b.id}>
+          <td>{b.id}<br /><small>{new Date(b.createdAt).toLocaleDateString()}</small></td>
+          <td><b>{b.name}</b><br /><small>{b.phone}{b.email ? ` · ${b.email}` : ''}</small></td>
+          <td>{b.tourName}<br /><small>{b.date}</small></td><td>{b.people}</td>
+          <td>{fmtBDT(b.total)}<br /><small>adv {fmtBDT(b.advance)} · cash {fmtBDT(b.cashOnDay)}{b.couponCode ? ` · ${b.couponCode}` : ''}</small></td>
+          <td><StatusBadge s={b.paymentStatus} /></td>
+          <td>{b.guideName || '—'}</td>
+          <td>{readOnly || guideOnly ? <StatusBadge s={b.status} /> :
+            <select className="tbl-input" value={b.status} onChange={(e) => setBookingStatus(b, e.target.value)} aria-label="Booking status">
+              {['requested', 'confirmed', 'completed', 'cancelled'].map((s) => <option key={s}>{s}</option>)}
+            </select>}</td>
+        </tr>)}</tbody></table></div>}</div>
+  </>;
+}
+
+function PaymentsManage() {
+  const [rows, error, reload] = useAdminData('/api/admin/payments');
+  const [msg, setMsg] = useState('');
+  if (error) return <div className="notice">{error}</div>;
+  if (!rows) return <p>Loading…</p>;
+  const act = async (p, status) => {
+    try { await api(`/api/admin/payments/${p.id}`, { method: 'PATCH', body: { status } });
+      setMsg(status === 'verified' ? `Payment ${p.id} verified — booking confirmed.` : `Payment ${p.id} rejected.`); reload(); }
+    catch (e) { setMsg(e.message); }
+  };
+  const sorted = [...rows].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  return <>
+    {msg && <div className="success" style={{ marginBottom: 14 }}>{msg}</div>}
+    <div className="panel"><h3>Advance payments ({sorted.length}) — manual verification</h3>
+      {sorted.length === 0 ? <p style={{ color: 'var(--muted)' }}>No payments submitted yet.</p> :
+      <div className="table-wrap"><table className="tbl"><thead><tr><th>ID</th><th>Booking</th><th>Method</th><th>Amount</th><th>Transaction ID</th><th>Payer</th><th>Status</th><th></th></tr></thead>
+        <tbody>{sorted.map((p) => <tr key={p.id}><td>{p.id}</td><td>{p.bookingId}</td><td>{p.method}</td>
+          <td>{fmtBDT(p.amount)}</td><td>{p.transactionId || '—'}</td><td>{p.payerNumber || '—'}</td>
+          <td><StatusBadge s={p.status} /></td>
+          <td>{p.status === 'pending_verification' && <span className="row-actions">
+            <button className="btn small" onClick={() => act(p, 'verified')}>Verify</button>
+            <button className="btn small ghost" onClick={() => act(p, 'failed')}>Reject</button></span>}</td></tr>)}</tbody></table></div>}</div>
+  </>;
+}
+
+function UsersManage() {
+  const [rows, error] = useAdminData('/api/admin/users');
+  if (error) return <div className="notice">{error}</div>;
+  if (!rows) return <p>Loading…</p>;
+  return <div className="panel"><h3>Users ({rows.length})</h3>
+    {rows.length === 0 ? <p style={{ color: 'var(--muted)' }}>No registered users yet.</p> :
+    <div className="table-wrap"><table className="tbl"><thead><tr><th>Name</th><th>Email</th><th>Phone</th><th>Role</th><th>Bookings</th><th>Joined</th></tr></thead>
+      <tbody>{rows.map((u) => <tr key={u.id}><td><b>{u.name}</b></td><td>{u.email}</td><td>{u.phone || '—'}</td>
+        <td><span className="badge sky">{u.role}</span></td><td>{u.bookings}</td>
+        <td>{u.createdAt ? new Date(u.createdAt).toLocaleDateString() : '—'}</td></tr>)}</tbody></table></div>}</div>;
+}
+
+export const TABS_BY_ROLE = {
+  admin: ['overview', 'tours', 'bookings', 'payments', 'users'],
+  manager: ['overview', 'tours', 'bookings', 'payments', 'users'],
+  guide: ['my-tours'],
+  support: ['bookings'],
+};
+export const TAB_LABELS = {
+  overview: 'Overview', tours: 'Tours & spots', bookings: 'Bookings', payments: 'Payments',
+  users: 'Users', 'my-tours': 'My tours',
+};
+
+export default function Admin() {
+  const { user, ready } = useAuth();
+  const { t, lang } = useLang();
+  const [tokenMode, setTokenMode] = useState(hasAdminToken());
+  const [tokenInput, setTokenInput] = useState('');
+  const [tab, setTab] = useState('');
+  const role = tokenMode ? 'admin' : (user && STAFF.includes(user.role) ? user.role : null);
+  const tabs = role ? TABS_BY_ROLE[role] : [];
+  const active = tabs.includes(tab) ? tab : tabs[0];
+
+  if (!ready) return <main className="wrap" style={{ padding: '90px 0', textAlign: 'center' }}>…</main>;
+  if (!role) return <main className="wrap" style={{ padding: '70px 0', maxWidth: 560 }}>
+    <div className="panel"><h2>{t('adminPanel')}</h2>
+      <p style={{ color: 'var(--muted)', lineHeight: 1.65 }}>
+        {lang === 'bn' ? 'স্টাফ অ্যাকাউন্ট দিয়ে লগ ইন করুন, অথবা সার্ভারের ADMIN_TOKEN দিন।'
+          : 'Log in with a staff account (admin, manager, guide or support), or enter the server ADMIN_TOKEN.'}</p>
+      {user && <div className="notice" style={{ marginBottom: 14 }}>You are logged in as {user.email} ({user.role}) — this account has no staff role. An admin can assign one from Staff.</div>}
+      <div className="field"><label>ADMIN_TOKEN</label>
+        <input type="password" value={tokenInput} onChange={(e) => setTokenInput(e.target.value)} placeholder="••••••••" /></div>
+      <div className="row-actions" style={{ marginTop: 16 }}>
+        <button className="btn" disabled={!tokenInput.trim()} onClick={async () => {
+          sessionStorage.setItem('wl-admin-token', tokenInput.trim());
+          try { await api('/api/admin/me'); setTokenMode(true); }
+          catch { sessionStorage.removeItem('wl-admin-token'); window.alert('That token was not accepted by the server.'); }
+        }}>Open admin panel</button>
+        <Link className="btn ghost" to="/login">{t('login')}</Link>
+      </div></div></main>;
+
+  return <main className="admin-wrap"><div className="wrap">
+    <div className="admin-head">
+      <div><span className="badge">{role}{tokenMode ? ' · token' : ''}</span>
+        <h1>{t('adminPanel')}</h1>
+        <p>{user && !tokenMode ? `${user.name} · ${user.email}` : 'Signed in with ADMIN_TOKEN'}</p></div>
+      {tokenMode && <button className="btn small ghost" onClick={() => { sessionStorage.removeItem('wl-admin-token'); setTokenMode(false); }}>Exit token mode</button>}
+    </div>
+    <div className="admin-tabs" role="tablist">
+      {tabs.map((x) => <button key={x} role="tab" aria-selected={active === x}
+        className={active === x ? 'on' : ''} onClick={() => setTab(x)}>{TAB_LABELS[x]}</button>)}
+    </div>
+    {active === 'overview' && <Overview go={setTab} />}
+    {active === 'tours' && <ToursManage />}
+    {active === 'bookings' && <BookingsManage readOnly={role === 'support'} />}
+    {active === 'my-tours' && <BookingsManage guideOnly />}
+    {active === 'payments' && <PaymentsManage />}
+    {active === 'users' && <UsersManage />}
+  </div></main>;
+}

@@ -3,10 +3,10 @@ import cors from 'cors';
 import mongoose from 'mongoose';
 import { SPOTS, PACKAGES, BLOG, REVIEWS, OFFERS, spotById, pkgById } from '../../shared/data.js';
 import * as models from './models.js';
-import { state, insert, update, find, filter, genId, nowIso, setDbReady, isDbReady, loadFromMongo, seatsLeft, adjustSeats, availability } from './store.js';
+import { state, insert, update, remove, find, filter, genId, nowIso, setDbReady, isDbReady, loadFromMongo, seatsLeft, adjustSeats, setSeats, availability } from './store.js';
 import { COUPONS, couponCheck, priceBooking, refundFor } from './pricing.js';
 import { queueEmail, queueReminders, emailsForBooking, smtpConfigured } from './mailer.js';
-import { hashPassword, verifyPassword, signToken, revokeToken, publicUser, roleForEmail, authRequired, authOptional, adminRequired, isEmail, isPhone } from './auth.js';
+import { hashPassword, verifyPassword, signToken, revokeToken, publicUser, roleForEmail, authRequired, authOptional, adminRequired, requireRoles, staffRequired, STAFF_ROLES, isEmail, isPhone } from './auth.js';
 
 const app = express();
 app.use(cors({ origin: process.env.CLIENT_ORIGIN || true }));
@@ -15,18 +15,38 @@ app.use(express.json({ limit: '200kb' }));
 if (process.env.MONGODB_URI) {
   mongoose.connect(process.env.MONGODB_URI)
     .then(async () => {
-      setDbReady({ users: models.User, bookings: models.Booking, messages: models.Message, payments: models.Payment, waitlist: models.Waitlist, reviews: models.Review, emails: models.Email, corporateRequests: models.CorporateRequest });
+      setDbReady({ users: models.User, bookings: models.Booking, messages: models.Message, payments: models.Payment, waitlist: models.Waitlist, reviews: models.Review, emails: models.Email, corporateRequests: models.CorporateRequest, tourEdits: models.TourEdit, spotEdits: models.SpotEdit, coupons: models.Coupon, chatThreads: models.ChatThread, chatMessages: models.ChatMessage, blogPosts: models.BlogPost });
       await loadFromMongo();
       console.log('MongoDB connected');
     })
     .catch((e) => console.warn('MongoDB unavailable, using seed/memory fallback:', e.message));
 }
 
+// Admin edits overlay the seed catalog: price/discount/active/guide per tour,
+// active/rating per spot. Public API always serves the effective values.
+export const tourEdit = (id) => find('tourEdits', (e) => e.id === id);
+export const spotEdit = (id) => find('spotEdits', (e) => e.id === id);
+export function effectivePkg(p) {
+  if (!p) return p;
+  const e = tourEdit(p.id);
+  if (!e) return { ...p, active: true };
+  return { ...p, price: e.price ?? p.price, discount: e.discount ?? p.discount,
+    active: e.active !== false, guideId: e.guideId || '', guideName: e.guideName || '' };
+}
+export function effectiveSpot(sp) {
+  if (!sp) return sp;
+  const e = spotEdit(sp.id);
+  if (!e) return { ...sp, active: true };
+  return { ...sp, active: e.active !== false, rating: e.rating ?? sp.rating };
+}
+export const livePkg = (id) => { const p = effectivePkg(pkgById(id)); return p && p.active && effectiveSpot(spotById(p.spotId)).active ? p : null; };
+export const liveSpot = (id) => { const sp = effectiveSpot(spotById(id)); return sp && sp.active ? sp : null; };
+
 app.get('/api/health', (req, res) => res.json({ ok: true, service: 'wanderlantern-api', db: isDbReady() ? 'mongodb' : 'seed-fallback', spots: SPOTS.length, packages: PACKAGES.length }));
-app.get('/api/spots', (req, res) => res.json(SPOTS));
-app.get('/api/spots/:id', (req, res) => { const s = spotById(req.params.id); return s ? res.json({ ...s, packages: PACKAGES.filter(p => p.spotId === s.id) }) : res.status(404).json({ error: 'Spot not found' }); });
+app.get('/api/spots', (req, res) => res.json(SPOTS.map(effectiveSpot).filter((x) => x.active)));
+app.get('/api/spots/:id', (req, res) => { const s = liveSpot(req.params.id); return s ? res.json({ ...s, packages: PACKAGES.filter(p => p.spotId === s.id).map(effectivePkg).filter(p => p.active) }) : res.status(404).json({ error: 'Spot not found' }); });
 app.get('/api/tours', (req, res) => {
-  let list = PACKAGES.map(p => ({ ...p, spot: spotById(p.spotId) }));
+  let list = PACKAGES.map(effectivePkg).filter(p => p.active && effectiveSpot(spotById(p.spotId)).active).map(p => ({ ...p, spot: effectiveSpot(spotById(p.spotId)) }));
   const { q, spot, type, tier, maxPrice, days, minRating, spotType } = req.query;
   if (q) list = list.filter(p => (p.name + p.spot.name).toLowerCase().includes(q.toLowerCase()));
   if (spot) list = list.filter(p => p.spotId === spot);
@@ -38,11 +58,11 @@ app.get('/api/tours', (req, res) => {
   if (spotType) list = list.filter(p => p.spot.type === spotType);
   res.json(list);
 });
-app.get('/api/tours/:id', (req, res) => { const p = pkgById(req.params.id); return p ? res.json({ ...p, departures: availability(p), spot: spotById(p.spotId) }) : res.status(404).json({ error: 'Tour not found' }); });
-app.get('/api/tours/:id/availability', (req, res) => { const p = pkgById(req.params.id); return p ? res.json({ tourId: p.id, departures: availability(p) }) : res.status(404).json({ error: 'Tour not found' }); });
+app.get('/api/tours/:id', (req, res) => { const p = livePkg(req.params.id); return p ? res.json({ ...p, departures: availability(p), spot: effectiveSpot(spotById(p.spotId)) }) : res.status(404).json({ error: 'Tour not found' }); });
+app.get('/api/tours/:id/availability', (req, res) => { const p = livePkg(req.params.id); return p ? res.json({ tourId: p.id, departures: availability(p) }) : res.status(404).json({ error: 'Tour not found' }); });
 app.post('/api/coupons/validate', (req, res) => {
   const { code, tourId, date, people } = req.body || {};
-  const pkg = pkgById(tourId);
+  const pkg = livePkg(tourId);
   if (!pkg || !date || !people) return res.status(400).json({ error: 'code, tourId, date and people are required' });
   const check = couponCheck(code, { date, people: +people });
   if (!check.ok) return res.status(400).json({ error: check.error });
@@ -138,7 +158,7 @@ app.post('/api/bookings', authOptional, async (req, res) => {
   const name = (req.body?.name || req.user?.name || '').trim();
   const phone = (req.body?.phone || req.user?.phone || '').trim();
   const email = (req.body?.email || req.user?.email || '').trim().toLowerCase();
-  const pkg = pkgById(tourId);
+  const pkg = livePkg(tourId);
   if (!pkg) return res.status(400).json({ error: 'Valid tourId is required' });
   if (!name || !isPhone(phone)) return res.status(400).json({ error: 'Valid name and phone number are required' });
   if (email && !isEmail(email)) return res.status(400).json({ error: 'Invalid email address' });
@@ -214,11 +234,11 @@ app.get('/api/bookings/:id/payments', authOptional, (req, res) => {
   res.json(filter('payments', (p) => p.bookingId === booking.id));
 });
 // Admin verification (ADMIN_TOKEN header or admin-role account).
-app.get('/api/admin/payments', adminRequired, (req, res) => {
+app.get('/api/admin/payments', requireRoles('admin','manager'), (req, res) => {
   const list = req.query.status ? filter('payments', (p) => p.status === req.query.status) : state.payments;
   res.json(list);
 });
-app.patch('/api/admin/payments/:id', adminRequired, async (req, res) => {
+app.patch('/api/admin/payments/:id', requireRoles('admin','manager'), async (req, res) => {
   const payment = find('payments', (p) => p.id === req.params.id);
   if (!payment) return res.status(404).json({ error: 'Payment not found' });
   const { status, note } = req.body || {};
@@ -299,7 +319,7 @@ app.post('/api/waitlist', authOptional, async (req, res) => {
   const name = (req.body?.name || req.user?.name || '').trim();
   const phone = (req.body?.phone || req.user?.phone || '').trim();
   const email = (req.body?.email || req.user?.email || '').trim().toLowerCase();
-  const pkg = pkgById(tourId);
+  const pkg = livePkg(tourId);
   if (!pkg || !pkg.departures.some((d) => d.date === date)) return res.status(400).json({ error: 'Valid tour and departure date are required' });
   if (!name || !isPhone(phone)) return res.status(400).json({ error: 'Valid name and phone number are required' });
   if (email && !isEmail(email)) return res.status(400).json({ error: 'Invalid email address' });
@@ -324,14 +344,7 @@ app.delete('/api/waitlist/:id', authOptional, (req, res) => {
   entry.status = 'cancelled'; update('waitlist', entry);
   res.json({ ok: true, waitlist: entry });
 });
-// Admin: mark a tour completed (also unlocks verified reviews).
-app.patch('/api/admin/bookings/:id', adminRequired, (req, res) => {
-  const booking = find('bookings', (b) => b.id === req.params.id);
-  if (!booking) return res.status(404).json({ error: 'Booking not found' });
-  if (req.body?.status !== 'completed') return res.status(400).json({ error: 'Only status=completed is supported here' });
-  booking.status = 'completed'; update('bookings', booking);
-  res.json({ ok: true, booking: bookingView(booking) });
-});
+// Admin booking status update lives in the admin panel section below.
 
 
 // ---------- Wishlist (account-synced) + verified reviews ----------
@@ -392,10 +405,10 @@ app.post('/api/tours/:id/reviews', authRequired, (req, res) => {
 
 
 // ---------- Email queue + reminders ----------
-app.get('/api/admin/emails', adminRequired, (req, res) => {
+app.get('/api/admin/emails', requireRoles('admin','manager'), (req, res) => {
   res.json({ smtpConfigured: smtpConfigured(), emails: state.emails.slice(-200) });
 });
-app.post('/api/admin/reminders/run', adminRequired, async (req, res) => {
+app.post('/api/admin/reminders/run', requireRoles('admin','manager'), async (req, res) => {
   const daysAhead = Number(req.body?.daysAhead ?? 3);
   res.json({ ok: true, ...(await queueReminders(Number.isFinite(daysAhead) ? daysAhead : 3)) });
 });
@@ -430,7 +443,109 @@ app.post('/api/corporate-requests', authOptional, async (req, res) => {
   res.status(201).json({ ok: true, request, email: emailResult,
     note: 'Corporate request received. Our team will reply with a custom plan and quotation.' });
 });
-app.get('/api/admin/corporate-requests', adminRequired, (req, res) => res.json(state.corporateRequests));
+app.get('/api/admin/corporate-requests', requireRoles('admin','manager','support'), (req, res) => res.json(state.corporateRequests));
+
+// ---------- Admin panel: overview, tours/spots, bookings, users ----------
+const sum = (arr, f) => arr.reduce((a, x) => a + (f(x) || 0), 0);
+app.get('/api/admin/me', staffRequired, (req, res) => res.json({
+  role: req.staffRole, via: req.adminVia,
+  user: req.user ? publicUser(req.user) : { name: 'Admin token', email: '', role: 'admin' },
+}));
+app.get('/api/admin/overview', requireRoles('admin', 'manager'), (req, res) => {
+  const active = state.bookings.filter((b) => b.status !== 'cancelled');
+  const byStatus = {};
+  for (const b of state.bookings) byStatus[b.status] = (byStatus[b.status] || 0) + 1;
+  res.json({
+    bookings: state.bookings.length, bookingsByStatus: byStatus,
+    users: state.users.length,
+    tours: PACKAGES.length, toursActive: PACKAGES.map(effectivePkg).filter((p) => p.active).length,
+    spots: SPOTS.length, spotsActive: SPOTS.map(effectiveSpot).filter((x) => x.active).length,
+    advanceVerified: sum(state.payments.filter((p) => p.status === 'verified'), (p) => p.amount),
+    advancePending: sum(state.payments.filter((p) => p.status === 'pending_verification'), (p) => p.amount),
+    pendingPayments: state.payments.filter((p) => p.status === 'pending_verification').length,
+    cashExpected: sum(active.filter((b) => ['confirmed', 'completed'].includes(b.status)), (b) => b.cashOnDay),
+    totalBookedValue: sum(active, (b) => b.total),
+    refundsPending: sum(state.bookings.filter((b) => b.refundStatus === 'refund-pending'), (b) => b.refundAmount),
+    waitlistWaiting: state.waitlist.filter((w) => w.status === 'waiting').length,
+    corporateOpen: state.corporateRequests.filter((c) => c.status === 'received').length,
+    recentBookings: [...state.bookings].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 8),
+  });
+});
+app.get('/api/admin/tours', requireRoles('admin', 'manager'), (req, res) => {
+  res.json(PACKAGES.map((p) => {
+    const e = effectivePkg(p);
+    return { ...e, spotName: spotById(p.spotId)?.name || '', spotActive: effectiveSpot(spotById(p.spotId)).active,
+      departures: availability(p) };
+  }));
+});
+app.patch('/api/admin/tours/:id', requireRoles('admin', 'manager'), (req, res) => {
+  const base = pkgById(req.params.id);
+  if (!base) return res.status(404).json({ error: 'Tour not found' });
+  const { price, discount, active, seats } = req.body || {};
+  if (price !== undefined && (!Number.isFinite(+price) || +price < 100 || +price > 1000000)) return res.status(400).json({ error: 'Price must be 100-1000000 BDT' });
+  if (discount !== undefined && (!Number.isFinite(+discount) || +discount < 0 || +discount > 90)) return res.status(400).json({ error: 'Discount must be 0-90%' });
+  if (seats !== undefined && (!Number.isInteger(+seats) || +seats < 0 || +seats > 500)) return res.status(400).json({ error: 'Seats must be 0-500 per departure' });
+  let edit = tourEdit(base.id);
+  if (!edit) edit = insert('tourEdits', { id: base.id, active: true });
+  if (price !== undefined) edit.price = Math.round(+price);
+  if (discount !== undefined) edit.discount = +discount;
+  if (active !== undefined) edit.active = Boolean(active);
+  update('tourEdits', edit);
+  if (seats !== undefined) for (const d of base.departures) setSeats(base.id, d.date, +seats);
+  const e = effectivePkg(base);
+  res.json({ ok: true, tour: { ...e, spotName: spotById(base.spotId)?.name || '', departures: availability(base) } });
+});
+app.get('/api/admin/spots', requireRoles('admin', 'manager'), (req, res) => {
+  res.json(SPOTS.map((sp) => ({ ...effectiveSpot(sp),
+    packages: PACKAGES.filter((p) => p.spotId === sp.id).length })));
+});
+app.patch('/api/admin/spots/:id', requireRoles('admin', 'manager'), (req, res) => {
+  const base = spotById(req.params.id);
+  if (!base) return res.status(404).json({ error: 'Spot not found' });
+  const { active, rating } = req.body || {};
+  if (rating !== undefined && (!Number.isFinite(+rating) || +rating < 0 || +rating > 5)) return res.status(400).json({ error: 'Rating must be 0-5' });
+  let edit = spotEdit(base.id);
+  if (!edit) edit = insert('spotEdits', { id: base.id, active: true });
+  if (active !== undefined) edit.active = Boolean(active);
+  if (rating !== undefined) edit.rating = +rating;
+  update('spotEdits', edit);
+  res.json({ ok: true, spot: effectiveSpot(base) });
+});
+app.get('/api/admin/bookings', requireRoles('admin', 'manager', 'support'), (req, res) => {
+  let list = [...state.bookings].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  if (req.query.status) list = list.filter((b) => b.status === req.query.status);
+  if (req.query.q) { const q = String(req.query.q).toLowerCase();
+    list = list.filter((b) => (b.id + b.name + b.phone + b.tourName).toLowerCase().includes(q)); }
+  res.json(list.map(bookingView));
+});
+app.patch('/api/admin/bookings/:id', requireRoles('admin', 'manager'), async (req, res) => {
+  const booking = find('bookings', (b) => b.id === req.params.id);
+  if (!booking) return res.status(404).json({ error: 'Booking not found' });
+  const { status } = req.body || {};
+  if (!['requested', 'confirmed', 'completed', 'cancelled'].includes(status)) {
+    return res.status(400).json({ error: 'status must be requested, confirmed, completed or cancelled' });
+  }
+  if (booking.status === 'cancelled' && status !== 'cancelled') {
+    return res.status(409).json({ error: 'A cancelled booking cannot be reopened; create a new booking.' });
+  }
+  if (status === 'cancelled' && booking.status !== 'cancelled') {
+    const { eligible, refundAmount } = refundFor(booking);
+    booking.cancelledAt = nowIso(); booking.refundAmount = refundAmount;
+    booking.refundStatus = !eligible ? 'no-refund-inside-5-days'
+      : booking.paymentStatus === 'verified' ? 'refund-pending' : 'no-verified-payment-to-refund';
+    adjustSeats(booking.tourId, booking.date, booking.people);
+    promoteWaitlist(booking.tourId, booking.date);
+    await queueEmail({ to: booking.email, lang: booking.lang, template: 'booking_cancelled', data: booking, bookingId: booking.id });
+  }
+  booking.status = status;
+  update('bookings', booking);
+  res.json({ ok: true, booking: bookingView(booking) });
+});
+app.get('/api/admin/users', requireRoles('admin', 'manager'), (req, res) => {
+  res.json(state.users.map((u) => ({ ...publicUser(u),
+    bookings: state.bookings.filter((b) => b.userId === u.id).length })));
+});
+
 
 app.post('/api/messages', (req, res) => {
   const { kind, name, phone, email, subject, message, meta } = req.body || {};
