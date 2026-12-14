@@ -6,7 +6,7 @@ const dict = {
 const Ctx = createContext(null);
 export function LangProvider({ children }) {
   const [lang, setLang] = useState(() => localStorage.getItem('wl-lang') || 'en');
-  useEffect(() => { localStorage.setItem('wl-lang', lang); document.documentElement.lang = lang === 'bn' ? 'bn' : 'en'; }, [lang]);
+  useEffect(() => { localStorage.setItem('wl-lang', lang); document.documentElement.lang = lang === 'bn' ? 'bn' : 'en'; document.title = lang === 'bn' ? 'WanderLantern — সেরা দামে সহজে ট্যুর বুক করুন' : 'WanderLantern — Book Tours Easily at Best Price'; }, [lang]);
   const t = (k) => dict[lang][k] || dict.en[k] || k;
   return <Ctx.Provider value={{ lang, setLang, t }}>{children}</Ctx.Provider>;
 }
