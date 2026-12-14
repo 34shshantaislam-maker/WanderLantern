@@ -31,7 +31,7 @@ about/contact/FAQ/terms/privacy/refund, English + Bangla switcher, wishlist.
 Payment gateway, accounts, admin, live chat and mobile app are Wave 2+.
 
 ## Artwork
-AI illustrated artwork: wide hero (`web/public/images/hero.webp`) + one image per
+Photorealistic travel photography artwork: wide hero (`web/public/images/hero.webp`) + one image per
 spot (`web/public/images/spots/<spot-id>.webp`, 25 images). If an image file is
 missing, the site falls back to built-in SVG scenic art automatically.
 Note: image files are kept with the deploy bundle; add them when deploying
