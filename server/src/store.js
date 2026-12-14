@@ -3,7 +3,7 @@ import { PACKAGES } from '../../shared/data.js';
 
 // Runtime store. Memory is the working set; when MONGODB_URI is set, documents
 // are mirrored to MongoDB and loaded back on startup, so data survives restarts.
-// Without MongoDB the API runs on seed + memory (same fallback as Wave 1).
+// Without MongoDB the API runs on seed + memory.
 export const state = {
   users: [], bookings: [], payments: [], waitlist: [], reviews: [],
   corporateRequests: [], emails: [], messages: [],

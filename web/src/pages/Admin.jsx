@@ -91,7 +91,7 @@ function ToursManage() {
             <td><input className="tbl-input" type="number" value={d.price ?? p.price} onChange={(e) => set('price', e.target.value)} /></td>
             <td><input className="tbl-input sm" type="number" value={d.discount ?? p.discount} onChange={(e) => set('discount', e.target.value)} /></td>
             <td>{p.departures.slice(0, 3).map((x) => `${x.date.slice(5)}: ${x.seatsLeft}`).join(' · ')}</td>
-            <td><input className="tbl-input sm" type="number" placeholder="all dates" value={d.seats ?? ''} onChange={(e) => set('seats', e.target.value)} /></td>
+            <td><input className="tbl-input sm" type="number" placeholder="all" value={d.seats ?? ''} onChange={(e) => set('seats', e.target.value)} /></td>
             <td><select className="tbl-input" value={d.guideId ?? p.guideId ?? ''} onChange={(e) => set('guideId', e.target.value)} aria-label="Guide">
               <option value="">No guide</option>{(guides || []).map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</select></td>
             <td><input type="checkbox" checked={d.active ?? p.active} onChange={(e) => set('active', e.target.checked)} aria-label="Live" /></td>

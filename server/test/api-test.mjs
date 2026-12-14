@@ -1,6 +1,7 @@
-// WanderLantern Wave 2 API test — run with: npm test (in server/)
+// WanderLantern API test — run with: npm test (in server/)
 // Spawns the API on a test port with in-memory data and exercises
-// auth, booking, payment, cancel, waitlist, review, wishlist, corporate, email.
+// auth, booking, payment, cancel, waitlist, review, wishlist, corporate, email,
+// admin panel, staff roles, offers, live chat, blog content, analytics, CSV.
 import { spawn } from 'node:child_process';
 
 const PORT = 4010;
@@ -146,6 +147,129 @@ try {
   const [, emails] = await call('GET', '/api/admin/emails', undefined, { 'x-admin-token': 'test-admin' });
   check('email queue visible, none fake-sent', emails.smtpConfigured === false
     && emails.emails.length >= 4 && emails.emails.every((e) => e.status !== 'sent'));
+
+
+  // ---------- Admin panel + staff roles ----------
+  const A = { 'x-admin-token': 'test-admin' };
+  check('admin overview needs staff 403', (await call('GET', '/api/admin/overview'))[0] === 403);
+  check('customer blocked from admin 403', (await call('GET', '/api/admin/overview', undefined, H))[0] === 403);
+  const [, overview] = await call('GET', '/api/admin/overview', undefined, A);
+  check('admin overview counts', overview.tours === 75 && overview.spots === 25 && overview.users >= 2);
+  const [, priceEdit] = await call('PATCH', '/api/admin/tours/sajek-budget', { price: 4321, seats: 9 }, A);
+  check('admin tour price edit', priceEdit.tour.price === 4321);
+  const [, publicTour] = await call('GET', '/api/tours/sajek-budget');
+  check('price+seats reflected in public API', publicTour.price === 4321 && publicTour.departures[0].seatsLeft === 9);
+  await call('PATCH', '/api/admin/tours/sajek-budget', { active: false }, A);
+  check('hidden tour 404 publicly', (await call('GET', '/api/tours/sajek-budget'))[0] === 404);
+  check('hidden tour excluded from list', (await call('GET', '/api/tours'))[1].length === 74);
+  await call('PATCH', '/api/admin/tours/sajek-budget', { active: true }, A);
+  check('admin bookings list', (await call('GET', '/api/admin/bookings', undefined, A))[1].length >= 2);
+  check('admin users list no hashes', (await call('GET', '/api/admin/users', undefined, A))[1]
+    .every((u) => !('passwordHash' in u)));
+
+  const [, invite] = await call('POST', '/api/admin/staff',
+    { email: 'guide@wl.test', name: 'Guide G', role: 'guide' }, A);
+  check('staff invite by email', invite.invited === true && invite.user.role === 'guide');
+  await call('POST', '/api/admin/staff', { email: 'support@wl.test', role: 'support' }, A);
+  await call('POST', '/api/admin/staff', { email: 'manager@wl.test', role: 'manager' }, A);
+  const [, guideUser] = await call('POST', '/api/auth/signup',
+    { name: 'Guide G', email: 'guide@wl.test', password: 'password123' });
+  check('invited guide claims role on signup', guideUser.user.role === 'guide');
+  const HG = { authorization: `Bearer ${guideUser.token}` };
+  const [, supportUser] = await call('POST', '/api/auth/signup',
+    { name: 'Support S', email: 'support@wl.test', password: 'password123' });
+  const HS = { authorization: `Bearer ${supportUser.token}` };
+  const [, managerUser] = await call('POST', '/api/auth/signup',
+    { name: 'Manager M', email: 'manager@wl.test', password: 'password123' });
+  const HM = { authorization: `Bearer ${managerUser.token}` };
+  check('support reads bookings', (await call('GET', '/api/admin/bookings', undefined, HS))[0] === 200);
+  check('support blocked from overview', (await call('GET', '/api/admin/overview', undefined, HS))[0] === 403);
+  check('support cannot change booking', (await call('PATCH',
+    `/api/admin/bookings/${guest.booking.id}`, { status: 'confirmed' }, HS))[0] === 403);
+  check('manager sees overview', (await call('GET', '/api/admin/overview', undefined, HM))[0] === 200);
+  check('manager cannot assign staff', (await call('POST', '/api/admin/staff',
+    { email: 'x@wl.test', role: 'guide' }, HM))[0] === 403);
+  check('guide blocked from overview', (await call('GET', '/api/admin/overview', undefined, HG))[0] === 403);
+  const [, assigned] = await call('PATCH', `/api/admin/bookings/${guest.booking.id}`,
+    { guideId: guideUser.user.id }, A);
+  check('guide assigned to booking', assigned.booking.guideName === 'Guide G');
+  const [, myTours] = await call('GET', '/api/admin/my-tours', undefined, HG);
+  check('guide sees assigned booking only', myTours.bookings.length === 1
+    && myTours.bookings[0].id === guest.booking.id);
+
+  // ---------- Offers engine ----------
+  const [, cox] = await call('GET', '/api/tours/coxs-bazar-standard');
+  const coxDate = cox.departures[cox.departures.length - 1].date;
+  check('seed offers listed', (await call('GET', '/api/offers'))[1].some((o) => o.code === 'WANDER10'));
+  const [sCoupon, created] = await call('POST', '/api/admin/coupons',
+    { code: 'TEST20', percent: 20, kind: 'seasonal', maxDiscount: 500, usageLimit: 1 }, A);
+  check('coupon create', sCoupon === 201 && created.coupon.code === 'TEST20');
+  const [, capped] = await call('POST', '/api/coupons/validate',
+    { code: 'TEST20', tourId: 'coxs-bazar-standard', date: coxDate, people: 4 });
+  check('coupon max discount cap', capped.couponDiscount === 500);
+  const [sOfferBook, offerBook] = await call('POST', '/api/bookings',
+    { tourId: 'coxs-bazar-standard', date: coxDate, people: 1, name: 'Offer O',
+      phone: '01712345678', couponCode: 'TEST20' });
+  check('booking applies offer + cap', sOfferBook === 201 && offerBook.booking.couponDiscount === 500);
+  check('usage limit enforced', (await call('POST', '/api/coupons/validate',
+    { code: 'TEST20', tourId: 'coxs-bazar-standard', date: coxDate, people: 1 }))[0] === 400);
+  await call('POST', '/api/admin/coupons', { code: 'OLD10', percent: 10, expiresAt: '2020-01-01' }, A);
+  check('expired coupon rejected', (await call('POST', '/api/coupons/validate',
+    { code: 'OLD10', tourId: 'coxs-bazar-standard', date: coxDate, people: 1 }))[0] === 400);
+  const [, early] = await call('POST', '/api/admin/coupons',
+    { code: 'EARLY99', percent: 9, kind: 'early-bird', minDaysBefore: 999 }, A);
+  check('early-bird advance-days rule', (await call('POST', '/api/coupons/validate',
+    { code: 'EARLY99', tourId: 'coxs-bazar-standard', date: coxDate, people: 1 }))[0] === 400);
+  await call('PATCH', `/api/admin/coupons/${early.coupon.id}`, { active: false, minDaysBefore: 0 }, A);
+  check('inactive coupon rejected', (await call('POST', '/api/coupons/validate',
+    { code: 'EARLY99', tourId: 'coxs-bazar-standard', date: coxDate, people: 1 }))[0] === 400);
+  check('coupon delete', (await call('DELETE', `/api/admin/coupons/${created.coupon.id}`, undefined, A))[0] === 200);
+
+  // ---------- Live chat ----------
+  const [sChat, chat] = await call('POST', '/api/chat/threads',
+    { name: 'Guest G', email: 'guest@wl.test', message: 'Is Sajek available?' });
+  check('guest chat thread created', sChat === 201 && chat.thread.unreadForSupport === 1);
+  check('chat wrong guest key 403', (await call('GET',
+    `/api/chat/threads/${chat.thread.id}/messages?guestKey=wrong`))[0] === 403);
+  const [, inbox] = await call('GET', '/api/admin/chat/threads', undefined, HS);
+  check('support inbox unread count', inbox.unread === 1);
+  const [, conv] = await call('GET', `/api/admin/chat/threads/${chat.thread.id}/messages`, undefined, HS);
+  check('support reads history', conv.messages.length === 1 && conv.messages[0].sender === 'customer');
+  await call('POST', `/api/admin/chat/threads/${chat.thread.id}/messages`,
+    { text: 'Yes, seats are open!' }, HS);
+  const [, customerView] = await call('GET',
+    `/api/chat/threads/${chat.thread.id}/messages?guestKey=${chat.guestKey}&peek=1`);
+  check('customer sees reply + unread', customerView.messages.length === 2
+    && customerView.thread.unreadForCustomer === 1);
+  check('guide blocked from inbox', (await call('GET', '/api/admin/chat/threads', undefined, HG))[0] === 403);
+
+  // ---------- Blog / tips / packing ----------
+  check('blog seed 6 posts', (await call('GET', '/api/blog'))[1].length === 6);
+  const [, content] = await call('GET', '/api/content');
+  check('tips + packing seeded', content.some((c) => c.kind === 'tip')
+    && content.some((c) => c.kind === 'packing'));
+  const [sPost, newPost] = await call('POST', '/api/admin/blog',
+    { title: 'Winter Test Guide', titleBn: 'শীতের গাইড', kind: 'tip', body: 'Para one.\n\nPara two.' }, HM);
+  check('manager creates content', sPost === 201 && newPost.post.body.length === 2);
+  check('new content public', (await call('GET', `/api/blog/${newPost.post.id}`))[1].title === 'Winter Test Guide');
+  await call('PATCH', `/api/admin/blog/${newPost.post.id}`, { published: false }, A);
+  check('unpublished post hidden', (await call('GET', `/api/blog/${newPost.post.id}`))[0] === 404);
+  check('content delete', (await call('DELETE', `/api/admin/blog/${newPost.post.id}`, undefined, A))[0] === 200);
+  check('support blocked from content admin', (await call('GET', '/api/admin/blog', undefined, HS))[0] === 403);
+
+  // ---------- Analytics + CSV ----------
+  const [, analytics] = await call('GET', '/api/admin/analytics', undefined, A);
+  check('analytics totals + months', analytics.totals.bookings >= 2 && analytics.byMonth.length === 12
+    && analytics.bySpot.length >= 1 && analytics.topTours.length >= 1);
+  const csvRes = await fetch(`${BASE}/api/admin/export/bookings.csv`, { headers: A });
+  const csvText = await csvRes.text();
+  check('bookings CSV export', csvRes.status === 200 && csvText.includes('booking_id')
+    && csvText.includes(guest.booking.id));
+  const usersCsv = await (await fetch(`${BASE}/api/admin/export/users.csv`, { headers: A })).text();
+  check('users CSV export', usersCsv.includes('guide@wl.test') && !usersCsv.includes('passwordHash'));
+  const revenueCsv = await (await fetch(`${BASE}/api/admin/export/revenue.csv`, { headers: A })).text();
+  check('revenue CSV export', revenueCsv.split('\n').length >= 13 && revenueCsv.includes('advance_verified_bdt'));
+  check('CSV needs staff', (await fetch(`${BASE}/api/admin/export/bookings.csv`)).status === 403);
 
   // Logout revokes token
   await call('POST', '/api/auth/logout', {}, H);
