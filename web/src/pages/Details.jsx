@@ -5,6 +5,7 @@ import { Icon, ScenicArt, SpotImage, TourCard, PageHero, Stars, useWishlist } fr
 import { useLang } from '../i18n.jsx';
 import { SITE, fmtBDT } from '../config.js';
 import { api, useAuth } from '../auth.jsx';
+import { PaymentPanel } from './Payment.jsx';
 
 function Weather({ spot }) {
   const { t, lang } = useLang();
@@ -183,7 +184,7 @@ export function BookingPage() {
           <div className="kv"><span>{t('total')}</span><b>{fmtBDT(done.total)}</b></div>
           <div className="kv"><span>{t('advance')}</span><b>{fmtBDT(done.advance)}</b></div>
           <div className="kv"><span>{t('cashOnDay')}</span><b>{fmtBDT(done.cashOnDay)}</b></div>
-          <div className="notice" style={{ marginTop: 16 }}>{t('payAdvanceNext')} {t('paymentPending')}</div>
+          <PaymentPanel booking={done} onUpdate={setDone} />
           <p style={{ marginTop: 16, display: 'flex', gap: 12, flexWrap: 'wrap' }}>
             <Link className="btn" to="/tours">{t('viewAll')} {t('tours')}</Link>
             {user && <Link className="btn ghost" to="/profile">{t('profile')}</Link>}

@@ -29,3 +29,9 @@ export const Booking = mongoose.models.Booking || mongoose.model('Booking', sche
 export const Message = mongoose.models.Message || mongoose.model('Message', schema({
   kind: String, name: String, phone: String, email: String, subject: String, message: String, meta: Object,
 }));
+export const Payment = mongoose.models.Payment || mongoose.model('Payment', schema({
+  bookingId: String, userId: String, method: String, amount: Number,
+  transactionId: String, payerNumber: String,
+  status: { type: String, default: 'pending_verification' }, // pending_verification -> verified / failed
+  mode: { type: String, default: 'manual-verification' }, verifiedBy: String, verifiedAt: String, note: String,
+}));

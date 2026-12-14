@@ -121,3 +121,8 @@ footer.site{background:var(--deep);color:#cfe8da;margin-top:0}
 .or-line{display:flex;align-items:center;gap:14px;margin:20px 0;color:var(--muted);font-size:.85rem;font-weight:700}
 .or-line:before,.or-line:after{content:'';flex:1;height:1px;background:var(--line)}
 @media(max-width:560px){.social-row{grid-template-columns:1fr}.acct-link{font-size:.9rem}}
+
+.method-row{display:flex;gap:10px;flex-wrap:wrap}
+.method-btn{border:1.5px solid var(--line);background:#fff;border-radius:999px;padding:10px 20px;font-weight:700;cursor:pointer;color:var(--deep);transition:.2s}
+.method-btn.on{border-color:var(--green2);background:#e7f7ee;color:var(--green)}
+.btn:disabled{opacity:.55;cursor:not-allowed;transform:none}

@@ -3,9 +3,9 @@ import cors from 'cors';
 import mongoose from 'mongoose';
 import { SPOTS, PACKAGES, BLOG, REVIEWS, OFFERS, spotById, pkgById } from '../../shared/data.js';
 import * as models from './models.js';
-import { state, insert, update, find, genId, nowIso, setDbReady, isDbReady, loadFromMongo, seatsLeft, adjustSeats, availability } from './store.js';
+import { state, insert, update, find, filter, genId, nowIso, setDbReady, isDbReady, loadFromMongo, seatsLeft, adjustSeats, availability } from './store.js';
 import { COUPONS, couponCheck, priceBooking } from './pricing.js';
-import { hashPassword, verifyPassword, signToken, revokeToken, publicUser, roleForEmail, authRequired, authOptional, isEmail, isPhone } from './auth.js';
+import { hashPassword, verifyPassword, signToken, revokeToken, publicUser, roleForEmail, authRequired, authOptional, adminRequired, isEmail, isPhone } from './auth.js';
 
 const app = express();
 app.use(cors({ origin: process.env.CLIENT_ORIGIN || true }));
@@ -14,7 +14,7 @@ app.use(express.json({ limit: '200kb' }));
 if (process.env.MONGODB_URI) {
   mongoose.connect(process.env.MONGODB_URI)
     .then(async () => {
-      setDbReady({ users: models.User, bookings: models.Booking, messages: models.Message });
+      setDbReady({ users: models.User, bookings: models.Booking, messages: models.Message, payments: models.Payment });
       await loadFromMongo();
       console.log('MongoDB connected');
     })
@@ -158,6 +158,83 @@ app.post('/api/bookings', authOptional, (req, res) => {
   res.status(201).json({ ok: true, booking, seatsLeft: seatsLeftAfter,
     note: 'Booking created. Pay the 20% advance to confirm; 80% is cash on tour day.' });
 });
+
+// ---------- Payment layer: manual verification / sandbox, never auto-paid ----------
+// Real gateway (bKash merchant / SSLCommerz etc.) needs the owner's merchant
+// account. Until PAYMENT_GATEWAY is configured, customers send the 20% advance
+// manually and submit the transaction ID; an admin verifies it. A payment is
+// NEVER marked verified automatically.
+export const PAYMENT_METHODS = ['bkash', 'nagad', 'rocket', 'card', 'bank'];
+app.get('/api/payments/methods', (req, res) => res.json({
+  mode: process.env.PAYMENT_GATEWAY ? 'gateway-configured' : 'manual-verification',
+  gateway: process.env.PAYMENT_GATEWAY || null,
+  methods: [
+    { id: 'bkash', label: 'bKash', sendTo: process.env.BKASH_NUMBER || '', needsTransactionId: true },
+    { id: 'nagad', label: 'Nagad', sendTo: process.env.NAGAD_NUMBER || '', needsTransactionId: true },
+    { id: 'rocket', label: 'Rocket', sendTo: process.env.ROCKET_NUMBER || '', needsTransactionId: true },
+    { id: 'card', label: 'Card', sendTo: '', needsTransactionId: false, note: 'Payment link sent by team (gateway activation pending)' },
+    { id: 'bank', label: 'Bank transfer', sendTo: process.env.BANK_DETAILS || '', needsTransactionId: true },
+  ],
+}));
+export function bookingAccess(req, booking) {
+  if (!booking) return false;
+  if (req.user && booking.userId && booking.userId === req.user.id) return true;
+  const phone = req.body?.phone || req.query?.phone;
+  return Boolean(phone && phone === booking.phone);
+}
+app.post('/api/bookings/:id/payments', authOptional, (req, res) => {
+  const booking = find('bookings', (b) => b.id === req.params.id);
+  if (!booking) return res.status(404).json({ error: 'Booking not found' });
+  if (!bookingAccess(req, booking)) return res.status(403).json({ error: 'This booking belongs to another account. Log in, or provide the booking phone number.' });
+  if (booking.status === 'cancelled') return res.status(409).json({ error: 'Booking is cancelled' });
+  if (booking.paymentStatus === 'verified') return res.status(409).json({ error: 'Advance already verified for this booking' });
+  const { method, transactionId, payerNumber } = req.body || {};
+  if (!PAYMENT_METHODS.includes(method)) return res.status(400).json({ error: 'Choose a payment method: bKash, Nagad, Rocket, card or bank' });
+  if (method !== 'card' && (!transactionId || String(transactionId).trim().length < 6)) {
+    return res.status(400).json({ error: 'Transaction ID (at least 6 characters) is required for manual verification' });
+  }
+  const payment = insert('payments', {
+    id: genId('PAY'), bookingId: booking.id, userId: booking.userId || req.user?.id || '',
+    method, amount: booking.advance, transactionId: String(transactionId || '').trim(),
+    payerNumber: String(payerNumber || '').trim(),
+    status: 'pending_verification', mode: process.env.PAYMENT_GATEWAY ? 'gateway-configured' : 'manual-verification',
+    createdAt: nowIso(),
+  });
+  booking.paymentStatus = 'pending_verification';
+  update('bookings', booking);
+  res.status(201).json({ ok: true, payment, booking,
+    note: 'Payment submitted for manual verification. Booking confirms only after our team verifies it.' });
+});
+app.get('/api/bookings/:id/payments', authOptional, (req, res) => {
+  const booking = find('bookings', (b) => b.id === req.params.id);
+  if (!booking) return res.status(404).json({ error: 'Booking not found' });
+  if (!bookingAccess(req, booking)) return res.status(403).json({ error: 'Access denied' });
+  res.json(filter('payments', (p) => p.bookingId === booking.id));
+});
+// Admin verification (ADMIN_TOKEN header or admin-role account).
+app.get('/api/admin/payments', adminRequired, (req, res) => {
+  const list = req.query.status ? filter('payments', (p) => p.status === req.query.status) : state.payments;
+  res.json(list);
+});
+app.patch('/api/admin/payments/:id', adminRequired, (req, res) => {
+  const payment = find('payments', (p) => p.id === req.params.id);
+  if (!payment) return res.status(404).json({ error: 'Payment not found' });
+  const { status, note } = req.body || {};
+  if (!['verified', 'failed'].includes(status)) return res.status(400).json({ error: 'status must be verified or failed' });
+  payment.status = status;
+  payment.verifiedBy = req.adminVia === 'token' ? 'admin-token' : req.user.email;
+  payment.verifiedAt = nowIso();
+  if (note) payment.note = note;
+  update('payments', payment);
+  const booking = find('bookings', (b) => b.id === payment.bookingId);
+  if (booking) {
+    booking.paymentStatus = status;
+    if (status === 'verified' && booking.status === 'requested') booking.status = 'confirmed';
+    update('bookings', booking);
+  }
+  res.json({ ok: true, payment, booking });
+});
+
 app.post('/api/messages', (req, res) => {
   const { kind, name, phone, email, subject, message, meta } = req.body || {};
   if (!name || !message) return res.status(400).json({ error: 'name and message are required' });
