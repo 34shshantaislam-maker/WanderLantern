@@ -2,23 +2,16 @@ import React from 'react';
 import { View, Text, ScrollView } from 'react-native';
 import { t } from './i18n';
 import { Btn, TourCard, styles } from './components';
+import { ToursScreen, SpotScreen, TourScreen } from './screens/Browse';
 
 // Tab + detail routing. Each feature adds its screens here.
 export function renderRoute(ctx, tab, route, Home) {
   const { lang, tours, wishlist, toggleWish, go, setTab } = ctx;
+  if (route?.name === 'spot') return <SpotScreen {...ctx} routeParams={route.params} />;
+  if (route?.name === 'tour') return <TourScreen {...ctx} routeParams={route.params} />;
   if (route) return <SimpleList ctx={ctx} title={route.name} />;
   if (tab === 'home') return <Home {...ctx} />;
-  if (tab === 'tours') {
-    return (
-      <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
-        <Text style={styles.h1}>{t(lang, 'tours')}</Text>
-        {tours.map((tour) => (
-          <TourCard key={tour.id} tour={tour} lang={lang} wished={wishlist.includes(tour.id)}
-            onWish={() => toggleWish(tour.id)} onPress={() => go('tour', { tourId: tour.id })} />
-        ))}
-      </ScrollView>
-    );
-  }
+  if (tab === 'tours') return <ToursScreen {...ctx} routeParams={ctx.toursParams} />;
   if (tab === 'wishlist') {
     const saved = tours.filter((x) => wishlist.includes(x.id));
     return (
