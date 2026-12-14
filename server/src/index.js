@@ -2,21 +2,25 @@ import express from 'express';
 import cors from 'cors';
 import mongoose from 'mongoose';
 import { SPOTS, PACKAGES, BLOG, REVIEWS, OFFERS, spotById, pkgById } from '../../shared/data.js';
-import { Booking, Message } from './models.js';
+import * as models from './models.js';
+import { state, insert, update, find, genId, nowIso, setDbReady, isDbReady, loadFromMongo } from './store.js';
+import { hashPassword, verifyPassword, signToken, revokeToken, publicUser, roleForEmail, authRequired, authOptional, isEmail, isPhone } from './auth.js';
 
 const app = express();
 app.use(cors({ origin: process.env.CLIENT_ORIGIN || true }));
 app.use(express.json({ limit: '200kb' }));
 
-let dbReady = false;
 if (process.env.MONGODB_URI) {
   mongoose.connect(process.env.MONGODB_URI)
-    .then(() => { dbReady = true; console.log('MongoDB connected'); })
+    .then(async () => {
+      setDbReady({ users: models.User, bookings: models.Booking, messages: models.Message });
+      await loadFromMongo();
+      console.log('MongoDB connected');
+    })
     .catch((e) => console.warn('MongoDB unavailable, using seed/memory fallback:', e.message));
 }
-const memory = { bookings: [], messages: [] };
 
-app.get('/api/health', (req, res) => res.json({ ok: true, service: 'wanderlantern-api', db: dbReady ? 'mongodb' : 'seed-fallback', spots: SPOTS.length, packages: PACKAGES.length }));
+app.get('/api/health', (req, res) => res.json({ ok: true, service: 'wanderlantern-api', db: isDbReady() ? 'mongodb' : 'seed-fallback', spots: SPOTS.length, packages: PACKAGES.length }));
 app.get('/api/spots', (req, res) => res.json(SPOTS));
 app.get('/api/spots/:id', (req, res) => { const s = spotById(req.params.id); return s ? res.json({ ...s, packages: PACKAGES.filter(p => p.spotId === s.id) }) : res.status(404).json({ error: 'Spot not found' }); });
 app.get('/api/tours', (req, res) => {
@@ -38,7 +42,86 @@ app.get('/api/blog/:id', (req, res) => { const b = BLOG.find(x => x.id === req.p
 app.get('/api/reviews', (req, res) => res.json(REVIEWS));
 app.get('/api/offers', (req, res) => res.json(OFFERS));
 
-app.post('/api/bookings', async (req, res) => {
+// ---------- Auth: email + password, Google/Facebook config-ready ----------
+app.get('/api/auth/providers', (req, res) => res.json({
+  email: true,
+  google: Boolean(process.env.GOOGLE_CLIENT_ID),
+  facebook: Boolean(process.env.FACEBOOK_APP_ID && process.env.FACEBOOK_APP_SECRET),
+}));
+app.post('/api/auth/signup', (req, res) => {
+  const { name, email, phone, password } = req.body || {};
+  if (!name?.trim() || !isEmail(email)) return res.status(400).json({ error: 'Valid name and email are required' });
+  if (!password || password.length < 8) return res.status(400).json({ error: 'Password must be at least 8 characters' });
+  if (phone && !isPhone(phone)) return res.status(400).json({ error: 'Invalid phone number' });
+  const cleanEmail = email.trim().toLowerCase();
+  if (find('users', (u) => u.email === cleanEmail)) return res.status(409).json({ error: 'An account with this email already exists. Please log in.' });
+  const user = insert('users', {
+    id: genId('USR'), name: name.trim(), email: cleanEmail, phone: phone?.trim() || '',
+    passwordHash: hashPassword(password), provider: 'email', role: roleForEmail(cleanEmail),
+    wishlist: [], createdAt: nowIso(),
+  });
+  res.status(201).json({ ok: true, token: signToken(user), user: publicUser(user) });
+});
+app.post('/api/auth/login', (req, res) => {
+  const { email, password } = req.body || {};
+  const user = find('users', (u) => u.email === String(email || '').trim().toLowerCase());
+  if (!user || !verifyPassword(password || '', user.passwordHash)) {
+    return res.status(401).json({ error: 'Invalid email or password' });
+  }
+  user.role = roleForEmail(user.email) === 'admin' ? 'admin' : user.role;
+  update('users', user);
+  res.json({ ok: true, token: signToken(user), user: publicUser(user) });
+});
+app.post('/api/auth/logout', authRequired, (req, res) => { revokeToken(req.tokenPayload); res.json({ ok: true }); });
+app.get('/api/auth/me', authRequired, (req, res) => res.json({ user: publicUser(req.user) }));
+app.patch('/api/auth/me', authRequired, (req, res) => {
+  const { name, phone } = req.body || {};
+  if (name !== undefined && !name.trim()) return res.status(400).json({ error: 'Name cannot be empty' });
+  if (phone && !isPhone(phone)) return res.status(400).json({ error: 'Invalid phone number' });
+  if (name !== undefined) req.user.name = name.trim();
+  if (phone !== undefined) req.user.phone = phone.trim();
+  update('users', req.user);
+  res.json({ ok: true, user: publicUser(req.user) });
+});
+// Google/Facebook sign-in. Honest states: without server keys this returns a
+// clear setup-pending error; with keys it verifies the provider token for real
+// (Google tokeninfo / Facebook debug_token) before creating a session.
+app.post('/api/auth/oauth/:provider', async (req, res) => {
+  const provider = req.params.provider;
+  const { credential, accessToken } = req.body || {};
+  try {
+    let profile = null;
+    if (provider === 'google') {
+      if (!process.env.GOOGLE_CLIENT_ID) return res.status(501).json({ error: 'Google login setup pending: set GOOGLE_CLIENT_ID (server) and VITE_GOOGLE_CLIENT_ID (web).', setupPending: true });
+      if (!credential) return res.status(400).json({ error: 'Google credential is required' });
+      const r = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(credential)}`);
+      const info = await r.json();
+      if (!r.ok || info.aud !== process.env.GOOGLE_CLIENT_ID || !info.email) return res.status(401).json({ error: 'Google token verification failed' });
+      profile = { providerId: info.sub, email: info.email.toLowerCase(), name: info.name || info.email.split('@')[0] };
+    } else if (provider === 'facebook') {
+      if (!process.env.FACEBOOK_APP_ID || !process.env.FACEBOOK_APP_SECRET) return res.status(501).json({ error: 'Facebook login setup pending: set FACEBOOK_APP_ID + FACEBOOK_APP_SECRET (server) and VITE_FACEBOOK_APP_ID (web).', setupPending: true });
+      if (!accessToken) return res.status(400).json({ error: 'Facebook access token is required' });
+      const appToken = `${process.env.FACEBOOK_APP_ID}|${process.env.FACEBOOK_APP_SECRET}`;
+      const dbg = await (await fetch(`https://graph.facebook.com/debug_token?input_token=${encodeURIComponent(accessToken)}&access_token=${encodeURIComponent(appToken)}`)).json();
+      if (!dbg.data?.is_valid || String(dbg.data.app_id) !== String(process.env.FACEBOOK_APP_ID)) return res.status(401).json({ error: 'Facebook token verification failed' });
+      const me = await (await fetch(`https://graph.facebook.com/me?fields=id,name,email&access_token=${encodeURIComponent(accessToken)}`)).json();
+      if (!me.email) return res.status(400).json({ error: 'Facebook account has no email permission; please sign up with email.' });
+      profile = { providerId: me.id, email: me.email.toLowerCase(), name: me.name || me.email.split('@')[0] };
+    } else return res.status(404).json({ error: 'Unknown provider' });
+
+    let user = find('users', (u) => u.email === profile.email);
+    if (!user) {
+      user = insert('users', {
+        id: genId('USR'), name: profile.name, email: profile.email, phone: '',
+        passwordHash: '', provider, providerId: profile.providerId,
+        role: roleForEmail(profile.email), wishlist: [], createdAt: nowIso(),
+      });
+    }
+    res.json({ ok: true, token: signToken(user), user: publicUser(user) });
+  } catch (e) { res.status(502).json({ error: `Provider verification unavailable: ${e.message}` }); }
+});
+
+app.post('/api/bookings', authOptional, (req, res) => {
   const { tourId, date, people, name, phone, email } = req.body || {};
   const pkg = pkgById(tourId);
   if (!pkg || !date || !people || !name || !phone) return res.status(400).json({ error: 'tourId, date, people, name and phone are required' });
@@ -47,17 +130,16 @@ app.post('/api/bookings', async (req, res) => {
   if (+people > dep.seatsLeft) return res.status(409).json({ error: `Only ${dep.seatsLeft} seats left on this date` });
   const unit = pkg.price * (1 - pkg.discount / 100);
   const total = Math.round(unit * +people);
-  const booking = { tourId, tourName: pkg.name, date, people: +people, name, phone, email: email || '', total, advance: Math.round(total * 0.2), cashOnDay: total - Math.round(total * 0.2), status: 'requested', createdAt: new Date().toISOString() };
-  if (dbReady) await Booking.create(booking); else memory.bookings.push(booking);
+  const booking = insert('bookings', { id: genId('WL'), userId: req.user?.id || '', tourId, tourName: pkg.name, date, people: +people, name, phone, email: email || '', total, advance: Math.round(total * 0.2), cashOnDay: total - Math.round(total * 0.2), status: 'requested', paymentStatus: 'unpaid', createdAt: nowIso() });
   res.status(201).json({ ok: true, booking, note: 'Booking request received. Payment gateway activation pending — team confirms 20% advance by phone/email.' });
 });
-app.post('/api/messages', async (req, res) => {
+app.post('/api/messages', (req, res) => {
   const { kind, name, phone, email, subject, message, meta } = req.body || {};
   if (!name || !message) return res.status(400).json({ error: 'name and message are required' });
-  const doc = { kind: kind || 'contact', name, phone: phone || '', email: email || '', subject: subject || '', message, meta: meta || {}, createdAt: new Date().toISOString() };
-  if (dbReady) await Message.create(doc); else memory.messages.push(doc);
+  insert('messages', { id: genId('MSG'), kind: kind || 'contact', name, phone: phone || '', email: email || '', subject: subject || '', message, meta: meta || {}, createdAt: nowIso() });
   res.status(201).json({ ok: true });
 });
 app.use((req, res) => res.status(404).json({ error: 'Not found' }));
 const port = process.env.PORT || 4000;
-app.listen(port, () => console.log(`WanderLantern API on http://localhost:${port}`));
+if (process.env.NODE_ENV !== 'test') app.listen(port, () => console.log(`WanderLantern API on http://localhost:${port}`));
+export default app;

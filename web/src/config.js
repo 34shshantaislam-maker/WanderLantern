@@ -8,5 +8,8 @@ export const SITE = {
   facebook: 'https://facebook.com/wanderlantern',
   instagram: 'https://instagram.com/wanderlantern',
   apiUrl: import.meta.env.VITE_API_URL || 'http://localhost:4000',
+  // Social login is config-ready: set these (free app IDs) to enable the buttons.
+  googleClientId: import.meta.env.VITE_GOOGLE_CLIENT_ID || '',
+  facebookAppId: import.meta.env.VITE_FACEBOOK_APP_ID || '',
 };
 export const fmtBDT = (n) => '৳' + Math.round(n).toLocaleString('en-IN');

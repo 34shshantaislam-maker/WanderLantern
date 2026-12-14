@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Link, NavLink } from 'react-router-dom';
 import { SITE, fmtBDT } from './config.js';
 import { useLang } from './i18n.jsx';
+import { useAuth } from './auth.jsx';
 
 const paths = {
   pin:'M12 21s-7-5.5-7-11a7 7 0 1 1 14 0c0 5.5-7 11-7 11z M12 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z',
@@ -42,6 +43,7 @@ export function Logo({ size = 42 }) {
 
 export function Header() {
   const { lang, setLang, t } = useLang();
+  const { user } = useAuth();
   const [open, setOpen] = useState(false);
   const links = [['/', t('home')], ['/tours', t('tours')], ['/destinations', t('destinations')], ['/offers', t('offers')], ['/blog', t('blog')], ['/corporate', t('corporate')], ['/about', t('about')], ['/contact', t('contact')]];
   return (
@@ -55,6 +57,9 @@ export function Header() {
         <button className={lang === 'en' ? 'on' : ''} onClick={() => setLang('en')}>EN</button>
         <button className={lang === 'bn' ? 'on' : ''} onClick={() => setLang('bn')}>বাংলা</button>
       </div>
+      {user
+        ? <Link to="/profile" className="acct-link">{user.name.split(' ')[0]}</Link>
+        : <Link to="/login" className="acct-link">{t('login')}</Link>}
       <Link to="/tours" className="btn small">{t('bookNow')}</Link>
     </div></header>
   );
@@ -72,7 +77,7 @@ export function Footer() {
         </div>
         <div><h4>{t('quickLinks')}</h4>
           <Link to="/tours">{t('tours')}</Link><Link to="/destinations">{t('destinations')}</Link>
-          <Link to="/offers">{t('offers')}</Link><Link to="/blog">{t('blog')}</Link><Link to="/corporate">{t('corporate')}</Link>
+          <Link to="/offers">{t('offers')}</Link><Link to="/blog">{t('blog')}</Link><Link to="/corporate">{t('corporate')}</Link><Link to="/login">{t('login')}</Link><Link to="/profile">{t('profile')}</Link>
         </div>
         <div><h4>{t('policies')}</h4>
           <Link to="/terms">{t('terms')}</Link><Link to="/privacy">{t('privacy')}</Link>

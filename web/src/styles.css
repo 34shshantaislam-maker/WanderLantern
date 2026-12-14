@@ -113,3 +113,11 @@ footer.site{background:var(--deep);color:#cfe8da;margin-top:0}
 .hero-inner{z-index:1}
 .spot-card .cap{z-index:1}
 @media(max-width:760px){.hero-shade{background:linear-gradient(180deg,rgba(4,38,30,.78),rgba(4,38,30,.55) 55%,rgba(4,38,30,.72))}}
+
+/* Wave 2: account */
+.acct-link{font-weight:700;color:var(--green);white-space:nowrap}
+.social-row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.social-row .btn{justify-content:center}
+.or-line{display:flex;align-items:center;gap:14px;margin:20px 0;color:var(--muted);font-size:.85rem;font-weight:700}
+.or-line:before,.or-line:after{content:'';flex:1;height:1px;background:var(--line)}
+@media(max-width:560px){.social-row{grid-template-columns:1fr}.acct-link{font-size:.9rem}}
