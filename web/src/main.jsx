@@ -19,5 +19,5 @@ if (SITE.gaId) {
   window.gtag('config', SITE.gaId);
 }
 createRoot(document.getElementById('root')).render(
-  <React.StrictMode><BrowserRouter><LangProvider><AuthProvider><App /></AuthProvider></LangProvider></BrowserRouter></React.StrictMode>
+  <React.StrictMode><BrowserRouter basename={import.meta.env.BASE_URL.replace(/\/$/, '')}><LangProvider><AuthProvider><App /></AuthProvider></LangProvider></BrowserRouter></React.StrictMode>
 );

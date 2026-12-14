@@ -132,3 +132,19 @@ saved bookings. Photo art tries the deployed website/GitHub first
 (`EXPO_PUBLIC_IMAGE_BASE_URL` / `EXPO_PUBLIC_SITE_URL`), then falls back to
 26 photos embedded in `app/assets/images/`, so cards show photos offline too.
 Build/publish steps and store fees: `app/PUBLISH.md`.
+
+## Live preview on GitHub Pages
+
+Pushing to `main` runs `.github/workflows/deploy-pages.yml`, which builds the
+website with the `/new2/` base path and deploys it to GitHub Pages:
+https://34shshantaislam-maker.github.io/new2/
+
+One-time setup in the repository: **Settings → Pages → Build and deployment →
+Source: GitHub Actions**.
+
+GitHub Pages is static hosting only. Browsing, search, destinations, tours and
+blog work from the built-in catalog; login, booking, payment, live chat and
+admin need the API server deployed separately (see `DEPLOY.md`) and
+`VITE_API_URL` pointed at it. Photo files are not stored in this repository,
+so the Pages preview shows the built-in scenic art fallback until the images
+are added to the deploy bundle.

@@ -149,7 +149,7 @@ export function SpotImage({ spot, title = '', variant = 0, eager = false }) {
   const views = [{}, { transform: 'scale(1.7)', objectPosition: '18% 60%' }, { transform: 'scale(1.7)', objectPosition: '82% 40%' }, { transform: 'scale(1.9)', objectPosition: '50% 85%' }];
   return (<>
     <ScenicArt type={spot.type} seed={spot.seed} title={title || spot.name} />
-    {!err && <img className="spot-img" style={views[variant] || {}} src={`/images/spots/${spot.id}.webp`} alt={`${title || spot.name} — ${spot.region}, Bangladesh`} loading={eager ? 'eager' : 'lazy'} fetchPriority={eager ? 'high' : 'auto'} decoding="async" width="800" height="520" onError={() => setErr(true)} />}
+    {!err && <img className="spot-img" style={views[variant] || {}} src={`${import.meta.env.BASE_URL}images/spots/${spot.id}.webp`} alt={`${title || spot.name} — ${spot.region}, Bangladesh`} loading={eager ? 'eager' : 'lazy'} fetchPriority={eager ? 'high' : 'auto'} decoding="async" width="800" height="520" onError={() => setErr(true)} />}
   </>);
 }
 
