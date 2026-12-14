@@ -5,7 +5,7 @@ Book tours easily at best price. Bangladesh local tours — 25 famous spots, 75 
 ## Structure
 - `web/` — React + Vite website (English + Bangla)
 - `server/` — Node.js + Express API (MongoDB-ready, seed/memory fallback)
-- `app/` — Android + iPhone app (Expo, planned)
+- `app/` — Android + iPhone app (Expo / React Native, see `app/PUBLISH.md`)
 - `shared/` — shared seed data (25 spots, 75 packages, blog)
 
 ## Run locally
@@ -18,6 +18,9 @@ cd web && npm install && npm run dev      # http://localhost:5173
 
 # API tests
 cd server && npm test
+
+# Mobile app (new terminal)
+cd app && npm install && npm start   # scan QR with Expo Go
 ```
 Copy `server/.env.example` to `server/.env` and `web/.env.example` to `web/.env` to configure.
 Without `MONGODB_URI` the API runs on seed data + memory (data resets on restart);
@@ -117,3 +120,14 @@ spot (`web/public/images/spots/<spot-id>.webp`, 25 images). If an image file is
 missing, the site falls back to built-in SVG scenic art automatically.
 Note: image files are kept with the deploy bundle; add them when deploying
 (Vercel drag-and-drop / git LFS / normal git push from a local clone).
+
+## Mobile app
+Expo app in `app/` sharing this API: home, destinations, tour search/filters,
+spot/tour details with weather, email auth (Google/Facebook config-ready),
+booking with 20% advance + manual-verification payment, my bookings, cancel
+policy, waitlist, account-synced wishlist, verified reviews, live chat,
+offers, blog/tips/packing, EN/Bangla, push notifications (local reminders +
+Expo push token registration at `POST /api/push-tokens`) and offline catalog /
+saved bookings. Photo art loads from the deployed website via
+`EXPO_PUBLIC_SITE_URL`; without it the app shows built-in scenic artwork.
+Build/publish steps and store fees: `app/PUBLISH.md`.

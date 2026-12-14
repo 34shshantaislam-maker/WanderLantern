@@ -12,7 +12,7 @@ const walk = (p) => {
   if (s.isDirectory()) readdirSync(p).forEach((f) => walk(join(p, f)));
   else if (/\.(js|mjs)$/.test(p)) files.push(p);
 };
-['App.js', 'src', 'scripts', 'babel.config.js', 'metro.config.js'].forEach(walk);
+['index.js', 'App.js', 'src', 'scripts', 'babel.config.js', 'metro.config.js'].forEach(walk);
 for (const f of files) {
   if (parse) parse(readFileSync(f, 'utf8'), { sourceType: 'module', plugins: ['jsx'] });
   else if (!readFileSync(f, 'utf8').includes('<View')) execFileSync(process.execPath, ['--check', f], { stdio: 'inherit' });

@@ -27,7 +27,8 @@ export function securityHeaders(req, res, next) {
 export function corsOptions() {
   const configured = (process.env.CLIENT_ORIGIN || '').split(',').map((s) => s.trim()).filter(Boolean);
   const allowed = configured.length ? configured
-    : ['http://localhost:5173', 'http://localhost:4173', 'http://127.0.0.1:5173', 'http://127.0.0.1:4173'];
+    : ['http://localhost:5173', 'http://localhost:4173', 'http://127.0.0.1:5173', 'http://127.0.0.1:4173',
+      'http://localhost:8081', 'http://localhost:19006', 'http://127.0.0.1:8081', 'http://127.0.0.1:19006']; // + Expo web preview
   return {
     origin(origin, cb) { cb(null, !origin || allowed.includes(origin)); },
     methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'],

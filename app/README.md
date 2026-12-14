@@ -31,3 +31,12 @@ offline with an offline banner.
 ```bash
 npm run icons   # python3 + Pillow
 ```
+
+## Screens
+Tabs: Home, Tours, Wishlist, Bookings, Account. Detail screens: spot, tour,
+booking, payment, review, auth, live chat, offers, blog, article,
+tips/packing, notifications.
+
+## Publish
+See `PUBLISH.md` — EAS builds, Google Play ($25 one-time), Apple Developer
+($99/year), push credential checklist.
