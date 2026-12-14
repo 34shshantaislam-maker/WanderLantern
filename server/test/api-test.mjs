@@ -7,7 +7,8 @@ import { spawn } from 'node:child_process';
 const PORT = 4010;
 const BASE = `http://localhost:${PORT}`;
 const server = spawn('node', ['src/index.js'], {
-  env: { ...process.env, PORT: String(PORT), ADMIN_TOKEN: 'test-admin', JWT_SECRET: 'test-secret' },
+  env: { ...process.env, PORT: String(PORT), ADMIN_TOKEN: 'test-admin', JWT_SECRET: 'test-secret',
+    CLIENT_ORIGIN: 'http://localhost:5173', RATE_LIMIT_OTP_MAX: '3' },
   stdio: 'ignore',
 });
 let pass = 0; let fail = 0;
@@ -270,6 +271,79 @@ try {
   const revenueCsv = await (await fetch(`${BASE}/api/admin/export/revenue.csv`, { headers: A })).text();
   check('revenue CSV export', revenueCsv.split('\n').length >= 13 && revenueCsv.includes('advance_verified_bdt'));
   check('CSV needs staff', (await fetch(`${BASE}/api/admin/export/bookings.csv`)).status === 403);
+
+  // ---------- SEO: sitemap + robots ----------
+  const sitemapRes = await fetch(`${BASE}/sitemap.xml`);
+  const sitemap = await sitemapRes.text();
+  check('sitemap 124 URLs with hreflang', sitemapRes.status === 200
+    && (sitemap.match(/<loc>/g) || []).length === 124
+    && sitemap.includes('hreflang="bn"') && sitemap.includes('/tour/sajek-luxury')
+    && sitemap.includes('/spot/coxs-bazar') && sitemap.includes('/blog/sajek-guide'));
+  const robots = await (await fetch(`${BASE}/robots.txt`)).text();
+  check('robots points to sitemap, hides admin', robots.includes('/sitemap.xml')
+    && robots.includes('Disallow: /admin'));
+
+  // ---------- Security headers, CORS, cache, gzip ----------
+  const healthRes = await fetch(`${BASE}/api/health`, { headers: { origin: 'http://localhost:5173' } });
+  check('security headers present, no x-powered-by',
+    healthRes.headers.get('x-content-type-options') === 'nosniff'
+    && healthRes.headers.get('x-frame-options') === 'DENY'
+    && (healthRes.headers.get('content-security-policy') || '').includes("default-src 'none'")
+    && !healthRes.headers.get('x-powered-by'));
+  check('CORS allows configured origin',
+    healthRes.headers.get('access-control-allow-origin') === 'http://localhost:5173');
+  const evilRes = await fetch(`${BASE}/api/health`, { headers: { origin: 'https://evil.example' } });
+  check('CORS blocks unknown origin', !evilRes.headers.get('access-control-allow-origin'));
+  check('private API responses no-store', healthRes.headers.get('cache-control') === 'no-store');
+  const catalogRes = await fetch(`${BASE}/api/spots`);
+  check('public catalog cached briefly',
+    (catalogRes.headers.get('cache-control') || '').includes('public, max-age=60'));
+  const gzipRes = await fetch(`${BASE}/api/tours`, { headers: { 'accept-encoding': 'gzip' } });
+  check('gzip compression on catalog', gzipRes.headers.get('content-encoding') === 'gzip');
+  await gzipRes.text();
+
+  // ---------- OTP pending + rate limit ----------
+  const [sOtp, otp] = await call('POST', '/api/auth/otp/request', { phone: '01712345678' });
+  check('OTP honest setup-pending 501', sOtp === 501 && otp.setupPending === true);
+  await call('POST', '/api/auth/otp/request', { phone: '01712345678' });
+  await call('POST', '/api/auth/otp/request', { phone: '01712345678' });
+  const [sRate, rate] = await call('POST', '/api/auth/otp/request', { phone: '01712345678' });
+  check('rate limit 429 JSON', sRate === 429 && rate.retryAfterSeconds >= 1);
+  const [, providers2] = await call('GET', '/api/auth/providers');
+  check('captcha/otp honest off state', providers2.captcha === false && providers2.otp === false);
+
+  // ---------- Honeypot + sanitization ----------
+  check('honeypot rejects bots', (await call('POST', '/api/messages',
+    { name: 'Bot', message: 'spam', website_url: 'http://spam.example' }))[0] === 400);
+  const [, cleanUser] = await call('POST', '/api/auth/signup',
+    { name: '<b>Clean</b><script>alert(1)</script> Name', email: 'clean@wl.test', password: 'password123' });
+  check('user text sanitized of HTML', cleanUser.user.name === 'Clean alert(1) Name');
+
+  // ---------- Fraud checks ----------
+  const [sDupBook, dupBook] = await call('POST', '/api/bookings',
+    { tourId: 'sajek-standard', date: tour.departures[0].date, people: 1, name: 'Guest', phone: '+8801912345678' });
+  check('duplicate active booking 409', sDupBook === 409 && dupBook.duplicate === true);
+  const [sDupTxn, dupTxn] = await call('POST', `/api/bookings/${guest.booking.id}/payments`,
+    { method: 'nagad', transactionId: 'txn123456', phone: '01912345678' });
+  check('duplicate transaction ID 409', sDupTxn === 409 && dupTxn.duplicate === true);
+
+  // ---------- Activity log + backup ----------
+  check('activity log needs staff', (await call('GET', '/api/admin/activity'))[0] === 403);
+  check('support blocked from activity log', (await call('GET', '/api/admin/activity', undefined, HS))[0] === 403);
+  const [, activity] = await call('GET', '/api/admin/activity', undefined, A);
+  check('activity log records key events', Array.isArray(activity)
+    && activity.some((x) => x.action === 'payment.verified')
+    && activity.some((x) => x.action === 'booking.cancel')
+    && activity.some((x) => x.action === 'auth.signup'));
+  check('backup needs admin', (await fetch(`${BASE}/api/admin/backup`)).status === 403);
+  check('manager cannot download backup',
+    (await fetch(`${BASE}/api/admin/backup`, { headers: HM })).status === 403);
+  const backupRes = await fetch(`${BASE}/api/admin/backup`, { headers: A });
+  const backupText = await backupRes.text();
+  const backup = JSON.parse(backupText);
+  check('admin backup JSON with counts, no secrets', backupRes.status === 200
+    && backup.counts.bookings >= 2 && backup.counts.blogPosts === 11
+    && !backupText.includes('passwordHash') && !backupText.includes('guestKey'));
 
   // Logout revokes token
   await call('POST', '/api/auth/logout', {}, H);
