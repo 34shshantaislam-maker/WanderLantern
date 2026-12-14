@@ -128,6 +128,7 @@ booking with 20% advance + manual-verification payment, my bookings, cancel
 policy, waitlist, account-synced wishlist, verified reviews, live chat,
 offers, blog/tips/packing, EN/Bangla, push notifications (local reminders +
 Expo push token registration at `POST /api/push-tokens`) and offline catalog /
-saved bookings. Photo art loads from the deployed website via
-`EXPO_PUBLIC_SITE_URL`; without it the app shows built-in scenic artwork.
+saved bookings. Photo art tries the deployed website/GitHub first
+(`EXPO_PUBLIC_IMAGE_BASE_URL` / `EXPO_PUBLIC_SITE_URL`), then falls back to
+26 photos embedded in `app/assets/images/`, so cards show photos offline too.
 Build/publish steps and store fees: `app/PUBLISH.md`.
