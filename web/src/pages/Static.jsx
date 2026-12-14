@@ -102,8 +102,8 @@ export function Offers() {
         </div></article>))}
       </div>
       <div className="notice" style={{ marginTop: 26 }}>{lang === 'bn'
-        ? 'অফার কোড বুকিং নিশ্চিত করার সময় টিম যাচাই করে প্রয়োগ করবে। অনলাইন পেমেন্ট গেটওয়ে চালু হলে কোড সরাসরি চেকআউটে কাজ করবে।'
-        : 'Offer codes are verified and applied by our team when confirming your booking. Once the online payment gateway is active, codes will apply directly at checkout.'}</div>
+        ? 'অফার কোড বুকিং পেজে প্রয়োগ করুন — ছাড় সাথে সাথে মোট দামে দেখা যাবে। শর্ত: GROUP6-এ কমপক্ষে ৬ জন, EARLYBIRD-এ ৩০+ দিন আগে বুকিং।'
+        : 'Apply offer codes on the booking page — the discount shows instantly in your total. Conditions: GROUP6 needs 6+ people, EARLYBIRD needs booking 30+ days ahead.'}</div>
     </div></section></main>;
 }
 const FAQS = [

@@ -4,6 +4,7 @@ import { PACKAGES, spotById, pkgById } from '../../../shared/data.js';
 import { Icon, ScenicArt, SpotImage, TourCard, PageHero, Stars, useWishlist } from '../components.jsx';
 import { useLang } from '../i18n.jsx';
 import { SITE, fmtBDT } from '../config.js';
+import { api, useAuth } from '../auth.jsx';
 
 function Weather({ spot }) {
   const { t, lang } = useLang();
@@ -126,32 +127,47 @@ export function TourPage() {
 }
 
 export function BookingPage() {
-  const { id } = useParams(); const { lang, t } = useLang();
+  const { id } = useParams(); const { lang, t } = useLang(); const { user } = useAuth();
   const pkg = pkgById(id);
   const [date, setDate] = useState(pkg?.departures[0]?.date || '');
   const [people, setPeople] = useState(2);
   const [form, setForm] = useState({ name: '', phone: '', email: '' });
+  const [departures, setDepartures] = useState(pkg?.departures || []);
+  const [live, setLive] = useState(false);
+  const [coupon, setCoupon] = useState(''); const [applied, setApplied] = useState(null);
   const [done, setDone] = useState(null); const [error, setError] = useState(''); const [busy, setBusy] = useState(false);
+  useEffect(() => { if (user) setForm((f) => ({ name: f.name || user.name, phone: f.phone || user.phone || '', email: f.email || user.email })); }, [user]);
+  useEffect(() => {
+    if (!pkg) return;
+    api(`/api/tours/${pkg.id}/availability`, { auth: false })
+      .then((d) => { setDepartures(d.departures); setLive(true); })
+      .catch(() => setLive(false));
+  }, [pkg?.id]);
   if (!pkg) return <main className="wrap" style={{ padding: '90px 0', textAlign: 'center' }}><h1>404</h1><Link className="btn" to="/tours">{t('tours')}</Link></main>;
   const spot = spotById(pkg.spotId);
-  const dep = pkg.departures.find(d => d.date === date);
-  const unit = pkg.price * (1 - pkg.discount / 100);
-  const total = Math.round(unit * people), advance = Math.round(total * 0.2);
+  const dep = departures.find(d => d.date === date);
+  const unit = Math.round(pkg.price * (1 - pkg.discount / 100));
+  const subtotal = unit * people;
+  const couponDiscount = applied ? Math.round(subtotal * applied.percent / 100) : 0;
+  const total = subtotal - couponDiscount, advance = Math.round(total * 0.2);
+  const notEnough = dep && people > dep.seatsLeft;
+  const applyCoupon = async () => {
+    setError('');
+    try {
+      const d = await api('/api/coupons/validate', { method: 'POST', auth: false, body: { code: coupon, tourId: pkg.id, date, people } });
+      setApplied(d);
+    } catch (e) { setApplied(null); setError(e.message); }
+  };
   const submit = async (e) => {
     e.preventDefault(); setError(''); setBusy(true);
-    const payload = { tourId: pkg.id, date, people: +people, ...form };
     try {
-      const r = await fetch(`${SITE.apiUrl}/api/bookings`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload) });
-      const data = await r.json();
-      if (!r.ok) throw new Error(data.error || 'Booking failed');
-      setDone(data.booking);
+      const d = await api('/api/bookings', { method: 'POST', body: { tourId: pkg.id, date, people, couponCode: applied?.code || '', ...form } });
+      setDone(d.booking);
+      setDepartures((ds) => ds.map((x) => x.date === date ? { ...x, seatsLeft: d.seatsLeft } : x));
     } catch (err) {
-      if (String(err.message).includes('seats') || String(err.message).includes('Invalid')) setError(err.message);
-      else { // API offline: save locally so the request is never lost
-        const local = { ...payload, tourName: pkg.name, total, advance, cashOnDay: total - advance, status: 'requested-local', createdAt: new Date().toISOString() };
-        const all = JSON.parse(localStorage.getItem('wl-bookings') || '[]'); all.push(local);
-        localStorage.setItem('wl-bookings', JSON.stringify(all)); setDone(local);
-      }
+      setError(err.message === 'Failed to fetch'
+        ? (lang === 'bn' ? 'সার্ভারে সংযোগ হচ্ছে না — বুকিং হয়নি। API চালু করে আবার চেষ্টা করুন।' : 'Could not reach the server — booking was NOT created. Please try again when the API is running.')
+        : err.message);
     } finally { setBusy(false); }
   };
   return <main>
@@ -159,40 +175,56 @@ export function BookingPage() {
     <section className="block" style={{ paddingTop: 36 }}><div className="wrap">
       {done ? <div className="success reveal" style={{ maxWidth: 760, margin: '0 auto' }}>
           <h2 style={{ marginTop: 0 }}>{t('bookingSuccess')}</h2><p>{t('bookingSuccessSub')}</p>
+          <div className="kv"><span>{t('bookingId')}</span><b>{done.id}</b></div>
           <div className="kv"><span>{t('tours')}</span><b>{done.tourName}</b></div>
           <div className="kv"><span>{t('date')}</span><b>{done.date}</b></div>
           <div className="kv"><span>{t('people')}</span><b>{done.people}</b></div>
+          {done.couponDiscount > 0 && <div className="kv"><span>{t('discount')} ({done.couponCode})</span><b>-{fmtBDT(done.couponDiscount)}</b></div>}
           <div className="kv"><span>{t('total')}</span><b>{fmtBDT(done.total)}</b></div>
           <div className="kv"><span>{t('advance')}</span><b>{fmtBDT(done.advance)}</b></div>
           <div className="kv"><span>{t('cashOnDay')}</span><b>{fmtBDT(done.cashOnDay)}</b></div>
-          <p style={{ marginTop: 16 }}><Link className="btn" to="/tours">{t('viewAll')} {t('tours')}</Link></p>
+          <div className="notice" style={{ marginTop: 16 }}>{t('payAdvanceNext')} {t('paymentPending')}</div>
+          <p style={{ marginTop: 16, display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+            <Link className="btn" to="/tours">{t('viewAll')} {t('tours')}</Link>
+            {user && <Link className="btn ghost" to="/profile">{t('profile')}</Link>}
+          </p>
         </div>
       : <div className="detail-grid">
           <form className="panel" onSubmit={submit}>
             <h2>{t('bookThisTour')}</h2>
+            <p className="meta">{user ? `${t('loggedInAs')} ${user.name} (${user.email})` : t('guestNote')} {!user && <Link to="/login" style={{ color: 'var(--green)', fontWeight: 700 }}>{t('login')}</Link>}</p>
             <div className="form-grid">
-              <div className="field"><label>{t('date')}</label>
-                <select value={date} onChange={e => setDate(e.target.value)} required>
-                  {pkg.departures.map(d => <option key={d.date} value={d.date}>{d.date} — {d.seatsLeft} {t('seatsLeft')}</option>)}
+              <div className="field"><label>{t('date')} {live ? `· ${t('liveSeats')}` : ''}</label>
+                <select value={date} onChange={e => { setDate(e.target.value); setApplied(null); }} required>
+                  {departures.map(d => <option key={d.date} value={d.date}>{d.date} — {d.seatsLeft} {t('seatsLeft')}</option>)}
                 </select></div>
               <div className="field"><label>{t('people')}</label>
-                <input type="number" min="1" max={dep?.seatsLeft || 40} value={people} onChange={e => setPeople(Math.max(1, +e.target.value))} required /></div>
+                <input type="number" min="1" max="40" value={people} onChange={e => { setPeople(Math.max(1, Math.min(40, +e.target.value || 1))); setApplied(null); }} required /></div>
               <div className="field"><label>{t('name')}</label><input required value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} placeholder="Your full name" /></div>
               <div className="field"><label>{t('phone')}</label><input required pattern="[0-9+ -]{10,15}" value={form.phone} onChange={e => setForm({ ...form, phone: e.target.value })} placeholder="01XXXXXXXXX" /></div>
-              <div className="field full"><label>{t('email')}</label><input type="email" value={form.email} onChange={e => setForm({ ...form, email: e.target.value })} placeholder="you@email.com" /></div>
+              <div className="field"><label>{t('email')}</label><input type="email" value={form.email} onChange={e => setForm({ ...form, email: e.target.value })} placeholder="you@email.com" /></div>
+              <div className="field"><label>{t('coupon')}</label>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <input value={coupon} onChange={e => setCoupon(e.target.value.toUpperCase())} placeholder="WANDER10" style={{ flex: 1 }} />
+                  <button type="button" className="btn small ghost" onClick={applyCoupon} disabled={!coupon}>{t('apply')}</button>
+                </div>
+                {applied && <p className="meta" style={{ color: 'var(--green)', fontWeight: 700, marginTop: 6 }}>{t('couponApplied')}: {applied.code} (-{applied.percent}%)</p>}
+              </div>
             </div>
+            {notEnough && <div className="notice" style={{ marginTop: 16 }}>{t('notEnoughSeats')} {dep.seatsLeft} {t('seatsLeft')}.</div>}
             {error && <div className="notice" style={{ marginTop: 16 }}>{error}</div>}
             <div className="notice" style={{ marginTop: 16 }}>{t('paymentPending')}</div>
-            <button className="btn" type="submit" disabled={busy} style={{ marginTop: 20, width: '100%', justifyContent: 'center' }}>
+            <button className="btn" type="submit" disabled={busy || notEnough} style={{ marginTop: 20, width: '100%', justifyContent: 'center' }}>
               {busy ? '…' : t('submitBooking')}</button>
           </form>
           <aside className="sticky"><div className="panel">
             <div className="gallery" style={{ height: 200 }}><SpotImage spot={spot} title={pkg.name} /></div>
             <h3 style={{ marginTop: 18 }}>{lang === 'bn' ? pkg.nameBn : pkg.name}</h3>
-            <div className="kv"><span>{fmtBDT(unit)} × {people} {t('people')}</span><b>{fmtBDT(total)}</b></div>
+            <div className="kv"><span>{fmtBDT(unit)} × {people} {t('people')}</span><b>{fmtBDT(subtotal)}</b></div>
+            {couponDiscount > 0 && <div className="kv"><span>{t('discount')} ({applied.code})</span><b>-{fmtBDT(couponDiscount)}</b></div>}
+            <div className="kv"><span>{t('total')}</span><b>{fmtBDT(total)}</b></div>
             <div className="kv"><span>{t('advance')}</span><b>{fmtBDT(advance)}</b></div>
             <div className="kv"><span>{t('cashOnDay')}</span><b>{fmtBDT(total - advance)}</b></div>
-            <div className="kv"><span>{t('total')}</span><b>{fmtBDT(total)}</b></div>
             <p className="meta" style={{ marginTop: 12 }}>bKash · Nagad · Rocket · Card · Bank</p>
           </div><Policy /></aside>
         </div>}

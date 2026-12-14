@@ -3,7 +3,8 @@ import cors from 'cors';
 import mongoose from 'mongoose';
 import { SPOTS, PACKAGES, BLOG, REVIEWS, OFFERS, spotById, pkgById } from '../../shared/data.js';
 import * as models from './models.js';
-import { state, insert, update, find, genId, nowIso, setDbReady, isDbReady, loadFromMongo } from './store.js';
+import { state, insert, update, find, genId, nowIso, setDbReady, isDbReady, loadFromMongo, seatsLeft, adjustSeats, availability } from './store.js';
+import { COUPONS, couponCheck, priceBooking } from './pricing.js';
 import { hashPassword, verifyPassword, signToken, revokeToken, publicUser, roleForEmail, authRequired, authOptional, isEmail, isPhone } from './auth.js';
 
 const app = express();
@@ -36,7 +37,16 @@ app.get('/api/tours', (req, res) => {
   if (spotType) list = list.filter(p => p.spot.type === spotType);
   res.json(list);
 });
-app.get('/api/tours/:id', (req, res) => { const p = pkgById(req.params.id); return p ? res.json({ ...p, spot: spotById(p.spotId) }) : res.status(404).json({ error: 'Tour not found' }); });
+app.get('/api/tours/:id', (req, res) => { const p = pkgById(req.params.id); return p ? res.json({ ...p, departures: availability(p), spot: spotById(p.spotId) }) : res.status(404).json({ error: 'Tour not found' }); });
+app.get('/api/tours/:id/availability', (req, res) => { const p = pkgById(req.params.id); return p ? res.json({ tourId: p.id, departures: availability(p) }) : res.status(404).json({ error: 'Tour not found' }); });
+app.post('/api/coupons/validate', (req, res) => {
+  const { code, tourId, date, people } = req.body || {};
+  const pkg = pkgById(tourId);
+  if (!pkg || !date || !people) return res.status(400).json({ error: 'code, tourId, date and people are required' });
+  const check = couponCheck(code, { date, people: +people });
+  if (!check.ok) return res.status(400).json({ error: check.error });
+  res.json({ ok: true, code: check.code, percent: check.percent, label: check.label, ...priceBooking(pkg, +people, check.percent) });
+});
 app.get('/api/blog', (req, res) => res.json(BLOG));
 app.get('/api/blog/:id', (req, res) => { const b = BLOG.find(x => x.id === req.params.id); return b ? res.json(b) : res.status(404).json({ error: 'Post not found' }); });
 app.get('/api/reviews', (req, res) => res.json(REVIEWS));
@@ -122,16 +132,31 @@ app.post('/api/auth/oauth/:provider', async (req, res) => {
 });
 
 app.post('/api/bookings', authOptional, (req, res) => {
-  const { tourId, date, people, name, phone, email } = req.body || {};
+  const { tourId, date, couponCode } = req.body || {};
+  const people = Number(req.body?.people);
+  const name = (req.body?.name || req.user?.name || '').trim();
+  const phone = (req.body?.phone || req.user?.phone || '').trim();
+  const email = (req.body?.email || req.user?.email || '').trim().toLowerCase();
   const pkg = pkgById(tourId);
-  if (!pkg || !date || !people || !name || !phone) return res.status(400).json({ error: 'tourId, date, people, name and phone are required' });
+  if (!pkg) return res.status(400).json({ error: 'Valid tourId is required' });
+  if (!name || !isPhone(phone)) return res.status(400).json({ error: 'Valid name and phone number are required' });
+  if (email && !isEmail(email)) return res.status(400).json({ error: 'Invalid email address' });
+  if (!Number.isInteger(people) || people < 1 || people > 40) return res.status(400).json({ error: 'People must be between 1 and 40' });
   const dep = pkg.departures.find(d => d.date === date);
   if (!dep) return res.status(400).json({ error: 'Invalid departure date' });
-  if (+people > dep.seatsLeft) return res.status(409).json({ error: `Only ${dep.seatsLeft} seats left on this date` });
-  const unit = pkg.price * (1 - pkg.discount / 100);
-  const total = Math.round(unit * +people);
-  const booking = insert('bookings', { id: genId('WL'), userId: req.user?.id || '', tourId, tourName: pkg.name, date, people: +people, name, phone, email: email || '', total, advance: Math.round(total * 0.2), cashOnDay: total - Math.round(total * 0.2), status: 'requested', paymentStatus: 'unpaid', createdAt: nowIso() });
-  res.status(201).json({ ok: true, booking, note: 'Booking request received. Payment gateway activation pending — team confirms 20% advance by phone/email.' });
+  const left = seatsLeft(tourId, date) ?? dep.seatsLeft;
+  if (people > left) return res.status(409).json({ error: left === 0 ? 'This date is fully booked. Join the waitlist.' : `Only ${left} seats left on this date`, seatsLeft: left, waitlistAvailable: true });
+  const coupon = couponCheck(couponCode, { date, people });
+  if (!coupon.ok) return res.status(400).json({ error: coupon.error });
+  const price = priceBooking(pkg, people, coupon.percent);
+  const booking = insert('bookings', {
+    id: genId('WL'), userId: req.user?.id || '', tourId, tourName: pkg.name, date, people,
+    name, phone, email, ...price, couponCode: coupon.code || '',
+    status: 'requested', paymentStatus: 'unpaid', createdAt: nowIso(),
+  });
+  const seatsLeftAfter = adjustSeats(tourId, date, -people);
+  res.status(201).json({ ok: true, booking, seatsLeft: seatsLeftAfter,
+    note: 'Booking created. Pay the 20% advance to confirm; 80% is cash on tour day.' });
 });
 app.post('/api/messages', (req, res) => {
   const { kind, name, phone, email, subject, message, meta } = req.body || {};
